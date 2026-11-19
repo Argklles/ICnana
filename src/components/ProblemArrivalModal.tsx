@@ -75,7 +75,7 @@ export default function ProblemArrivalModal({
             onClick={() => onOpenNew(stem)}
             style={{
               ...btn,
-              background: "linear-gradient(135deg, var(--accent-blue), var(--accent-pink))",
+              background: "var(--accent-blue)",
               color: "#0b0b0f",
               border: "none",
               fontWeight: 700,

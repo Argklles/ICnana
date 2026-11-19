@@ -134,8 +134,9 @@ export function Switch({ checked, onChange }: { checked: boolean; onChange: (v: 
         cursor: "pointer",
         position: "relative",
         padding: 0,
+        // 打开态用主题强调色，不用蓝粉渐变（跟标题栏「设置」按钮保持一致）
         background: checked
-          ? "linear-gradient(135deg, var(--accent-blue), var(--accent-pink))"
+          ? "var(--accent-blue)"
           : "rgba(255, 255, 255, 0.18)",
         transition: "background 0.15s",
       }}

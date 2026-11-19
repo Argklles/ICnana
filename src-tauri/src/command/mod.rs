@@ -3,6 +3,7 @@ pub mod workspace;
 pub mod companion;
 pub mod compiler;
 pub mod collections;
+pub mod examples;
 pub mod manual_interaction;
 pub mod assets;
 pub mod toolchain;

@@ -104,6 +104,12 @@ pub fn run() {
                 println!("📦 已从旧目录迁移 {count} 个题目文件夹");
             }
 
+            // 全新安装（工作区里一道题都没有）：把自带的示例题铺进去
+            let seeded = command::examples::seed_examples(&workspace);
+            if seeded > 0 {
+                println!("📚 已放入 {seeded} 道示例题");
+            }
+
             // ── 内置工具链：放数据目录，首次启动时从资源里的 7z 解压 ──
             let toolchain_dir = match (&portable_root, cfg!(debug_assertions)) {
                 // 绿色版：工具链也放程序目录旁边，整个目录可以拷走

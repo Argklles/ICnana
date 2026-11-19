@@ -79,7 +79,7 @@ pub fn init_toolchain_dir(dir: PathBuf) {
     }
 }
 
-fn resource_candidates(relative: &[&str]) -> Vec<PathBuf> {
+pub(crate) fn resource_candidates(relative: &[&str]) -> Vec<PathBuf> {
     let mut out = Vec::new();
     if let Some(dir) = RESOURCE_DIR.get() {
         let mut path = dir.clone();

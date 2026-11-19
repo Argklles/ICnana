@@ -137,9 +137,13 @@ export default function TitleBar({
             fontSize: 12,
             cursor: "pointer",
             borderRadius: 999,
-            border: "1px solid rgba(255,255,255,0.32)",
+            // 打开设置时用主题强调色填充（跟随外观里设的强调色），
+            // 不用蓝粉渐变——那个渐变是早期配色留下的，和单色主题不搭
+            border: settingsOpen
+              ? "1px solid transparent"
+              : "1px solid rgba(255,255,255,0.32)",
             background: settingsOpen
-              ? "linear-gradient(135deg, var(--accent-blue), var(--accent-pink))"
+              ? "var(--accent-blue)"
               : "rgba(255,255,255,0.10)",
             color: settingsOpen ? "#0b0b0f" : "#fff",
             fontWeight: 700,

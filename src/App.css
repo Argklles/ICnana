@@ -27,7 +27,6 @@
   --accent-blue: #6ea8fe;
   --accent-pink: #f78fb3;
   --accent: #6ea8fe;
-  --accent-gradient: linear-gradient(135deg, var(--accent-blue) 0%, var(--accent-pink) 100%);
 
   /* 形状 */
   --radius: 10px;
@@ -209,12 +208,10 @@ button {
   cursor: pointer;
 }
 
-button:hover {
-  border-color: #396cd8;
-}
+/* 按下态只压暗一点，别改颜色：之前这里是脚手架留下的
+   `background-color: #e8e8e8` + 蓝色边框，按下会闪一下浅灰，跟主题冲突 */
 button:active {
-  border-color: #396cd8;
-  background-color: #e8e8e8;
+  filter: brightness(0.94);
 }
 
 input,
@@ -224,26 +221,6 @@ button {
 
 #greet-input {
   margin-right: 5px;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    color: #f6f6f6;
-    background-color: #2f2f2f;
-  }
-
-  a:hover {
-    color: #24c8db;
-  }
-
-  input,
-  button {
-    color: #ffffff;
-    background-color: #0f0f0f98;
-  }
-  button:active {
-    background-color: #0f0f0f69;
-  }
 }
 
 .problem-content-root {
@@ -323,15 +300,6 @@ button {
 
 .run-button:hover {
   filter: brightness(1.1);
-}
-
-/* ── 蓝粉渐变边框（用 padding-box / border-box 双背景实现） ── */
-.gradient-border {
-  border: 1px solid transparent !important;
-  background:
-    linear-gradient(var(--bg-panel), var(--bg-panel)) padding-box,
-    var(--accent-gradient) border-box !important;
-  border-radius: var(--radius);
 }
 
 /* ── 左右两侧的毛玻璃面板（中间 IDE 作为实底）──────────── */
@@ -474,7 +442,7 @@ button {
   left: 0;
   height: 4px;
   border-radius: 999px;
-  background: linear-gradient(90deg, var(--accent-blue), var(--accent-pink));
+  background: var(--accent-blue);
   pointer-events: none;
   transition: width 0.05s linear;
 }

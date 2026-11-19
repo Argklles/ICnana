@@ -108,10 +108,20 @@ pub fn run() {
             let toolchain_dir = match (&portable_root, cfg!(debug_assertions)) {
                 // 绿色版：工具链也放程序目录旁边，整个目录可以拷走
                 (Some(root), false) => root.join("toolchain"),
-                // 开发模式
-                (_, true) => dev_repo_root()
-                    .map(|r| r.join(".toolchain"))
-                    .unwrap_or_else(|| workspace.join("toolchain")),
+                // 开发模式：源码树里用 .toolchain；但如果这个「dev 版」其实跑在
+                // 安装目录里（旁边已经有解压好的 toolchain），就直接用它，
+                // 否则会去 workspace/toolchain 找，永远找不到
+                (_, true) => {
+                    let beside_exe = portable_root.as_ref().map(|r| r.join("toolchain"));
+                    match beside_exe.filter(|p| p.join("bin").exists()
+                        || std::fs::read_dir(p).map(|d| d.count() > 0).unwrap_or(false))
+                    {
+                        Some(dir) => dir,
+                        None => dev_repo_root()
+                            .map(|r| r.join(".toolchain"))
+                            .unwrap_or_else(|| workspace.join("toolchain")),
+                    }
+                }
                 // 常规安装：数据目录旁边
                 (None, false) => workspace
                     .parent()

@@ -103,40 +103,42 @@ pub fn compiler_exe_name() -> &'static str {
 /// 随应用分发的内置工具链（Tauri resources 里）。
 pub fn bundled_compiler() -> Option<PathBuf> {
     let name = compiler_exe_name();
-
-    // 1) 首启解压到数据目录的那份（新版走这里）
     let mut candidates: Vec<PathBuf> = Vec::new();
-    if let Ok(guard) = TOOLCHAIN_DIR.read() {
-        if let Some(dir) = guard.as_ref() {
-            candidates.push(dir.join("bin").join(name));
-            // 7z 里常见 winlibs-<triplet>/bin/g++.exe 这种一层包装，防御性再看一层
-            if let Ok(entries) = std::fs::read_dir(dir) {
-                for entry in entries.flatten() {
-                    let child = entry.path().join("bin").join(name);
-                    if child.exists() {
-                        candidates.push(child);
-                    }
+
+    // 一个根目录下可能有 <bin>/g++，也可能被套了一层 <mingw64>/bin/g++，
+    // 两种都要试（Windows 的 winlibs 包就是后一种）
+    let mut push_root = |root: PathBuf| {
+        candidates.push(root.join("bin").join(name));
+        if let Ok(entries) = std::fs::read_dir(&root) {
+            for entry in entries.flatten() {
+                let child = entry.path().join("bin").join(name);
+                if child.exists() {
+                    candidates.push(child);
                 }
             }
         }
-    }
+    };
 
-    // 2) 打包后的资源目录（老版本直接把目录塞进安装包时走这里）
-    candidates.extend(resource_candidates(&["resources", "toolchain", "bin", name]));
-
-    // 2) 兜底：exe 旁边 / macOS .app 的 Resources / 开发期 cwd 下的 resources
-    if let Ok(exe) = std::env::current_exe() {
-        if let Some(dir) = exe.parent() {
-            candidates.push(dir.join("resources").join("toolchain").join("bin").join(name));
-            candidates.push(
-                dir.join("..").join("Resources").join("resources").join("toolchain").join("bin").join(name),
-            );
-            candidates.push(dir.join("toolchain").join("bin").join(name));
+    // 1) setup 里解析出来的工具链目录（安装版 / 绿色版都走这里）
+    if let Ok(guard) = TOOLCHAIN_DIR.read() {
+        if let Some(dir) = guard.as_ref() {
+            push_root(dir.clone());
         }
     }
-    candidates.push(
-        PathBuf::from("resources").join("toolchain").join("bin").join(name),
-    );
+
+    // 2) exe 旁边：resources/toolchain（老版本直接把目录塞进安装包）
+    if let Ok(exe) = std::env::current_exe() {
+        if let Some(dir) = exe.parent() {
+            push_root(dir.join("resources").join("toolchain"));
+            push_root(dir.join("toolchain"));
+        }
+    }
+
+    // 3) 打包后的资源目录 / 开发期 cwd
+    for base in resource_candidates(&["resources", "toolchain"]) {
+        push_root(base);
+    }
+    push_root(PathBuf::from("resources").join("toolchain"));
 
     candidates.into_iter().find(|p| p.exists())
 }
@@ -206,5 +208,32 @@ mod tests {
 
         assert!(found.is_some(), "应当能从 resources/toolchain/bin 找到编译器");
         assert!(found.unwrap().ends_with(compiler_exe_name()));
+    }
+
+    /// 复现 Windows 安装版的布局：解析出来的工具链根下只有一层 mingw64/
+    /// （toolchain/mingw64/bin/g++.exe），必须能穿过这层包装找到编译器。
+    #[test]
+    fn finds_toolchain_behind_wrapper_dir() {
+        let _guard = crate::compiler::cpp_gcc::test_compile_lock();
+
+        let base = std::env::temp_dir().join(format!("icnana-tc-probe-{}", std::process::id()));
+        let root = base.join("toolchain");
+        let bin = root.join("mingw64").join("bin");
+        if std::fs::create_dir_all(&bin).is_err() {
+            return; // 环境不让写就跳过
+        }
+        let exe = bin.join(compiler_exe_name());
+        if std::fs::write(&exe, b"").is_err() {
+            return;
+        }
+
+        init_toolchain_dir(root.clone());
+        let found = bundled_compiler();
+        // 还原全局状态，别影响别的用例
+        init_toolchain_dir(PathBuf::from("__none__"));
+
+        let _ = std::fs::remove_dir_all(&base);
+
+        assert_eq!(found.as_deref(), Some(exe.as_path()), "应当穿过 mingw64/ 这层包装找到 g++");
     }
 }

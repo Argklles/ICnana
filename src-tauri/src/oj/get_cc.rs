@@ -94,9 +94,17 @@ pub fn get_problem_meta(stem: String) -> Result<QuestionMeta, String> {
     // 找到对应题目文件夹下的 question.json
     let path = ic_fs::workspace_dir().join(&stem).join("question.json");
     
-    // 1. 如果文件不存在，返回友好报错
+    // 1. 本地新建的题目没有 question.json：给一份默认元数据，
+    //    这样「时间/内存限制」这些入口对本地题也开放（否则界面上根本没有可改的地方）
     if !path.exists() {
-        return Err(format!("找不到题目 {} 的元数据喵~", stem));
+        return Ok(QuestionMeta {
+            name: stem.clone(),
+            group: String::new(),
+            url: String::new(),
+            time_limit: 2000,
+            memory_limit: 256,
+            problem_type: default_problem_type(),
+        });
     }
 
     // 2. 读取文件内容

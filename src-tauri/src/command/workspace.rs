@@ -277,6 +277,25 @@ pub fn set_problem_type(stem: String, problem_type: String) -> Result<(), String
     };
 
     let path = ic_fs::workspace_question(&stem);
+
+    // 本地新建的题目还没有 question.json：建一份，带上类型
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("创建题目目录失败: {e}"))?;
+        }
+        let created = serde_json::json!({
+            "name": stem,
+            "group": "",
+            "url": "",
+            "timeLimit": 2000,
+            "memoryLimit": 256,
+            "problemType": kind,
+        });
+        let text = serde_json::to_string_pretty(&created)
+            .map_err(|e| format!("序列化题目信息失败: {e}"))?;
+        return fs::write(&path, text).map_err(|e| format!("写入题目信息失败: {e}"));
+    }
+
     let content = fs::read_to_string(&path).map_err(|e| format!("读取题目信息失败: {e}"))?;
     let mut value: serde_json::Value =
         serde_json::from_str(&content).map_err(|e| format!("解析题目信息失败: {e}"))?;
@@ -299,6 +318,26 @@ pub fn set_problem_limits(stem: String, time_limit: u64, memory_limit: u64) -> R
     }
 
     let path = ic_fs::workspace_question(&stem);
+
+    // 本地新建的题目还没有 question.json —— 这里顺手建一份，
+    // 否则本地题永远改不了限制（界面上没有入口）
+    if !path.exists() {
+        if let Some(dir) = path.parent() {
+            fs::create_dir_all(dir).map_err(|e| format!("创建题目目录失败: {e}"))?;
+        }
+        let default = serde_json::json!({
+            "name": stem,
+            "group": "",
+            "url": "",
+            "timeLimit": time_limit,
+            "memoryLimit": memory_limit,
+            "problemType": "normal",
+        });
+        let text = serde_json::to_string_pretty(&default)
+            .map_err(|e| format!("序列化题目信息失败: {e}"))?;
+        return fs::write(&path, text).map_err(|e| format!("写入题目信息失败: {e}"));
+    }
+
     let content = fs::read_to_string(&path).map_err(|e| format!("读取题目信息失败: {e}"))?;
     let mut value: serde_json::Value =
         serde_json::from_str(&content).map_err(|e| format!("解析题目信息失败: {e}"))?;
@@ -480,6 +519,39 @@ mod cases_tests {
         assert_eq!(loaded.len(), 1);
         assert_eq!(loaded[0].time_ms, Some(17), "耗时字段保存后被丢了");
         assert_eq!(loaded[0].memory_kb, Some(2048), "内存字段保存后被丢了");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod local_problem_meta_tests {
+    use super::*;
+
+    /// 本地新建的题目没有 question.json，也必须能读到一个默认元数据，
+    /// 否则界面上连「时间/内存限制」的入口都不会出现。
+    #[test]
+    fn local_problem_has_default_meta_and_can_set_limits() {
+        let stem = "icnana-local-meta";
+        let dir = ic_fs::workspace_dir().join(stem);
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("main.cpp"), "int main(){return 0;}").unwrap();
+        let qjson = dir.join("question.json");
+        let _ = fs::remove_file(&qjson);
+
+        let meta = crate::oj::get_cc::get_problem_meta(stem.to_string()).unwrap();
+        assert_eq!(meta.time_limit, 2000);
+        assert_eq!(meta.memory_limit, 256);
+        assert_eq!(meta.problem_type, "normal");
+
+        // 改限制时要顺手把 question.json 建出来
+        set_problem_limits(stem.to_string(), 100_000, 64).unwrap();
+        assert!(qjson.exists(), "改限制后应该生成 question.json");
+
+        let saved = crate::oj::get_cc::get_problem_meta(stem.to_string()).unwrap();
+        assert_eq!(saved.time_limit, 100_000);
+        assert_eq!(saved.memory_limit, 64);
 
         let _ = fs::remove_dir_all(&dir);
     }

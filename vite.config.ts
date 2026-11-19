@@ -25,8 +25,23 @@ export default defineConfig(async () => ({
         }
       : undefined,
     watch: {
-      // 3. tell Vite to ignore watching `src-tauri`
-      ignored: ["**/src-tauri/**"],
+      // 只监听前端源码。下面这些目录都跟前端无关，但体积大 / 一直在写：
+      //  - src-tauri        Rust 工程（含 target，几万个文件）
+      //  - .cargo-home      cargo 缓存；xwin 里的 MSVC SDK 有自引用符号链接，
+      //                     跟着遍历会 ELOOP 直接把 dev server 搞崩
+      //  - .devdata         WebKit 缓存，运行时会一直写
+      //  - .toolchain      解压出来的编译器
+      //  - workspace        题目数据（跑评测会写入）
+      //  - public/monaco    启动脚本拷贝的 16MB Monaco 资源
+      ignored: [
+        "**/src-tauri/**",
+        "**/.cargo-home/**",
+        "**/.devdata/**",
+        "**/.toolchain/**",
+        "**/workspace/**",
+        "**/public/monaco/**",
+        "**/.scratch/**",
+      ],
     },
   },
 }));

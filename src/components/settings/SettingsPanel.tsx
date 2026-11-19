@@ -9,6 +9,7 @@ import type { useSetting } from "../../hooks/useSetting";
 import { Select, fieldStyle, hintStyle, labelStyle, rowStyle } from "./ui";
 import { CONCURRENCY_CHOICES, OPT_CHOICES, STD_CHOICES, TAB_SHORTCUTS } from "../../config/constants";
 import type { TabShortcut } from "../../config/constants";
+import { useTauriEvent } from "../../hooks/useTauriEvent";
 
 type SettingsBundle = ReturnType<typeof useSetting>;
 
@@ -82,6 +83,13 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
   ];
   const [section, setSection] = useState<Section>("compile");
 
+  const probeCompiler = () => {
+    setProbeFailed(false);
+    invoke<CompilerInfo>("get_compiler_info")
+      .then(setCompiler)
+      .catch(() => setProbeFailed(true));
+  };
+
   useEffect(() => {
     let alive = true;
     invoke<CompilerInfo>("get_compiler_info")
@@ -93,6 +101,11 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
 
     return () => { alive = false; };
   }, []);
+
+  // 首启解压是后台跑的，完成时通知界面重新探测——否则设置页会一直停在「未找到 g++」
+  useTauriEvent<{ stage: string; message: string }>("toolchain-status", (payload) => {
+    if (payload.stage === "ready" || payload.stage === "error") probeCompiler();
+  });
 
   const patchCompile = (p: Partial<CompileSettings>) => setEditingCompile({ ...editingCompile, ...p });
 
@@ -182,7 +195,7 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
               color: "#d8c48a", lineHeight: 1.8,
             }}>
               <div style={{ fontWeight: 700, marginBottom: 4 }}>怎么装编译器</div>
-              <div>Windows：装 <a href="https://winlibs.com/" target="_blank" rel="noreferrer" style={{ color: "#8ab4f8" }}>winlibs 的 MinGW-w64</a>，解压后把 <code>bin</code> 目录加进 PATH；官方安装包后续会自带工具链。</div>
+              <div>Windows：官方安装包已自带 GCC，正常不会走到这里；如果是解压版且工具链缺失，可装 <a href="https://winlibs.com/" target="_blank" rel="noreferrer" style={{ color: "#8ab4f8" }}>winlibs 的 MinGW-w64</a>，解压后把 <code>bin</code> 目录加进 PATH。</div>
               <div>Linux：<code>sudo apt install g++</code>（Debian/Ubuntu）或 <code>sudo dnf install gcc-c++</code>（Fedora）。</div>
               <div>macOS：<code>xcode-select --install</code>。</div>
             </div>

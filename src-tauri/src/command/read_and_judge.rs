@@ -155,6 +155,11 @@ pub async fn judge_all(
     }
 
     for (case, result) in cases.iter_mut().zip(results) {
+        // 前端会把上一轮的耗时/内存原样传回来，这里先清掉，
+        // 避免 TLE/MLE/RE 的用例显示成上一次的数值
+        case.time_ms = None;
+        case.memory_kb = None;
+
         match result {
             Ok((output, elapsed_ms, peak_kb)) => {
                 case.time_ms = Some(elapsed_ms);
@@ -183,6 +188,8 @@ pub async fn judge_all(
                     case.time_ms = Some(time_limit);
                     "tle".to_string()
                 } else if run_err.starts_with("MLE") {
+                    // 被 MLE 杀掉时还没拿到 peak，直接显示限制值，别留个 -1
+                    case.memory_kb = Some(memory_limit * 1024);
                     "mle".to_string()
                 } else if run_err.starts_with("RE") {
                     "re".to_string()

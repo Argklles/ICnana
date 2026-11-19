@@ -72,6 +72,30 @@ pub(crate) fn test_compile_lock() -> std::sync::MutexGuard<'static, ()> {
     LOCK.lock().unwrap_or_else(|e| e.into_inner())
 }
 
+/// 启动子进程，遇到「刚编译出来的 exe 还没落地/被杀软扫」这类瞬时错误时重试。
+///
+/// Windows 上实测：紧接着编译启动 exe 偶尔失败（ERROR_SHARING_VIOLATION=32、
+/// ERROR_VIRUS_INFECTED=225），隔一会儿再跑就好了。判定逻辑没问题，
+/// 只是拿不到进程句柄——重试两次即可，不重试就会莫名其妙报「启动失败」。
+fn spawn_with_retry(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+    // 杀软扫描刚生成的 exe 可能要几百毫秒，退避累积约 1 秒足够
+    const DELAYS: [u64; 4] = [80, 160, 320, 480];
+
+    let mut last_err = None;
+    for attempt in 0..=DELAYS.len() {
+        match cmd.spawn() {
+            Ok(child) => return Ok(child),
+            Err(e) => {
+                last_err = Some(e);
+                if let Some(delay) = DELAYS.get(attempt) {
+                    std::thread::sleep(std::time::Duration::from_millis(*delay));
+                }
+            }
+        }
+    }
+    Err(last_err.expect("至少尝试过一次"))
+}
+
 /// 单次运行最多保留这么多字节的 stdout。
 /// 超出的部分仍然继续读走（丢弃），否则子进程会阻塞在 write 上被误判 TLE。
 const MAX_CAPTURE: usize = 1024 * 1024;
@@ -98,11 +122,13 @@ pub fn run_binary(
     time_limit_ms: u64,
     memory_limit_mb: u64,
 ) -> Result<(RunOutput, u64, Option<u64>), String> {
-    let mut child = create_hidden_command_path(bin)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .map_err(|_| "程序启动失败".to_string())?;
+    let mut command = create_hidden_command_path(bin);
+    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+
+    let mut child = spawn_with_retry(&mut command)
+        // 把真实的 OS 错误带出来：Windows 上常见的是杀毒拦截(225)、
+        // 文件被占用(32)、找不到依赖 DLL(126)——只说「启动失败」没法排查
+        .map_err(|e| format!("程序启动失败: {e}（{}）", bin.display()))?;
 
     // 1. 送入输入数据
     if let Some(mut stdin) = child.stdin.take() {

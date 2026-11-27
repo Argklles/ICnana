@@ -33,8 +33,9 @@ pub fn process_cc_payload(payload: CCPayload) -> Result<String, String> {
         name: payload.name.clone(),
         group: payload.group,
         url: payload.url,
-        time_limit: payload.time_limit as u64,
-        memory_limit: payload.memory_limit as u64,
+        // CC 的字段不一定靠谱（牛客会把题目 ID 塞进 timeLimit），这里先洗干净
+        time_limit: sanitize_time_limit(payload.time_limit.max(0) as u64),
+        memory_limit: sanitize_memory_limit(payload.memory_limit.max(0) as u64),
         problem_type: if payload.interactive {
             "interactive".to_string()
         } else {

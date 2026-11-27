@@ -229,6 +229,11 @@ export function useSetting() {
         localStorage.setItem("icnana_terminal_colors", JSON.stringify(next));
     };
 
+    // 后端抓题线程拿不到前端参数，配置要主动推过去（内存里存一份，不落盘）
+    useEffect(() => {
+        invoke("set_ai_config", { config: aiConfig }).catch(() => {});
+    }, [aiConfig]);
+
     /** AI 通道配置：改了立即落盘（key 只存本地） */
     const updateAiConfig = (patch: Partial<AiConfig>) => {
         const next = { ...aiConfig, ...patch };

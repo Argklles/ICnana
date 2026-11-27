@@ -1,10 +1,9 @@
 import React from "react";
-// 记得引入 TestCase 类型
-// import { TestCase } from "../../config/types";
+import { TestCase } from "../../config/types";
 
 interface TestPanelProps {
-  testCases: any[]; // 替换为 TestCase[]
-  setTestCases: React.Dispatch<React.SetStateAction<any[]>>; // 替换为 TestCase[]
+  testCases: TestCase[];
+  setTestCases: React.Dispatch<React.SetStateAction<TestCase[]>>;
   width: number;
   /** 跑一遍全部样例（逻辑在 useWorkspace 里） */
   onRunAll: () => void | Promise<void>;

@@ -47,6 +47,10 @@ export default function App() {
   const [compilerMissing, setCompilerMissing] = useState(false);
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [toolchainBusy, setToolchainBusy] = useState(false);
+  const [fetchError, setFetchError] = useState("");
+  /** 抓题进度：stage + 文案 + 开始时间（用来显示已等几秒） */
+  const [fetchStage, setFetchStage] = useState<{ stage: string; message: string; at: number } | null>(null);
+  const [fetchElapsed, setFetchElapsed] = useState(0);
 
   const refreshCompiler = () => {
     invoke<any>("get_compiler_info")
@@ -55,6 +59,34 @@ export default function App() {
   };
 
   useEffect(() => { refreshCompiler(); }, []);
+
+  // 拉题面失败（下架、需要登录、网络问题）要说出来，不能静默
+  useTauriEvent<string>("problem-fetch-failed", (message) => {
+    setFetchError(message);
+    setFetchStage(null);
+  });
+
+  // 抓题进度：AI 解析可能要十几秒，得让人看见在干什么
+  useTauriEvent<{ stage: string; message: string }>("problem-fetch-status", (payload) => {
+    if (payload.stage === "done" || payload.stage === "failed") {
+      setFetchStage(null);
+      return;
+    }
+    setFetchStage((prev) =>
+      // 同一阶段只刷新文案，不要重置计时
+      prev && prev.stage === payload.stage
+        ? { ...prev, message: payload.message }
+        : { stage: payload.stage, message: payload.message, at: Date.now() }
+    );
+  });
+
+  // 横幅上的"已等 N 秒"
+  useEffect(() => {
+    if (!fetchStage) return;
+    setFetchElapsed(0);
+    const timer = setInterval(() => setFetchElapsed(Math.floor((Date.now() - fetchStage.at) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [fetchStage]);
 
   // 内置工具链首启解压：解压中显示进度提示，完成后重新探测编译器
   useTauriEvent<{ stage: string; message: string }>("toolchain-status", (payload) => {
@@ -75,6 +107,38 @@ export default function App() {
         settingsOpen={setting.showSettings}
         onToggleSettings={() => (setting.showSettings ? setting.setShowSettings(false) : setting.openSettings())}
       />
+
+      {fetchStage && (
+        <div className="banner-in" style={{
+          display: "flex", alignItems: "center", gap: 8,
+          padding: "6px 14px", background: "rgba(110,168,254,0.14)",
+          borderBottom: "1px solid rgba(110,168,254,0.35)",
+          color: "#cfe6ff", fontSize: 12, flexShrink: 0,
+        }}>
+          <span>{fetchStage.message}</span>
+          <span style={{ opacity: 0.7 }}>已等 {fetchElapsed}s</span>
+          {fetchElapsed >= 20 && (
+            <span style={{ opacity: 0.7 }}>· 模型较慢时会自动回退内置解析器</span>
+          )}
+        </div>
+      )}
+
+      {fetchError && (
+        <div className="banner-in" style={{
+          display: "flex", alignItems: "center", gap: 10,
+          padding: "6px 14px", background: "rgba(248,113,113,0.12)",
+          borderBottom: "1px solid rgba(248,113,113,0.3)",
+          color: "#f0a5a5", fontSize: 12, flexShrink: 0,
+        }}>
+          <span>题面抓取失败：{fetchError}</span>
+          <button
+            onClick={() => setFetchError("")}
+            style={{ marginLeft: "auto", background: "transparent", border: "none", color: "#f0a5a5", cursor: "pointer", fontSize: 12 }}
+          >
+            知道了
+          </button>
+        </div>
+      )}
 
       {toolchainBusy && (
         <div className="banner-in" style={{
@@ -145,11 +209,15 @@ export default function App() {
             problemLoading={workspace.problemLoading}
             onImportMarkdown={workspace.importProblemMarkdown}
             onImportSamples={workspace.importSamples}
-            translatedMarkdown={workspace.translatedMarkdown}
+            translations={workspace.translations}
             translateLang={workspace.translateLang}
             translating={workspace.translating}
-            onTranslate={async (lang) => {
-              await workspace.translateProblem(lang, setting.aiConfig);
+            onTranslate={async (lang, force) => {
+              await workspace.translateProblem(lang, setting.aiConfig, force);
+            }}
+            onSelectLang={(lang) => workspace.selectTranslateLang(lang)}
+            onReparse={async () => {
+              await workspace.reparseProblem();
             }}
             setProblemMeta={workspace.setProblemMeta}
             compileSettings={setting.compileSettings}

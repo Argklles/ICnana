@@ -136,6 +136,8 @@ pub fn run() {
             };
             compiler::hidden_cmd::init_toolchain_dir(toolchain_dir.clone());
 
+            oj::parser::init_progress(app.handle().clone());
+
             let handle = app.handle().clone();
             std::thread::spawn(move || {
                 match command::toolchain::ensure_toolchain(&handle, &toolchain_dir) {
@@ -208,8 +210,11 @@ pub fn run() {
             utils::ic_fs::load_question_markdown,
             utils::ic_fs::save_question_markdown,
 
-            command::ai::ai_translate_markdown,
+            command::ai::translate_problem_cached,
+            command::ai::load_translation,
             command::ai::ai_ping,
+            command::reparse::reparse_problem,
+            command::ai::set_ai_config,
         ])
         .run(tauri::generate_context!())
         .expect("运行失败喵");

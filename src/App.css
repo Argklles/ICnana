@@ -694,3 +694,9 @@ input[type="range"].range::-moz-range-thumb {
   border-radius: 6px;
   word-break: break-all;
 }
+
+.problem-tab-btn.active {
+  background: rgba(110, 168, 254, 0.22);
+  border-color: rgba(110, 168, 254, 0.55);
+  color: #fff;
+}

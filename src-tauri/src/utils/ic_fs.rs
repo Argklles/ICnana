@@ -127,6 +127,43 @@ pub fn workspace_peer_bin(strm: &str) -> PathBuf {
     workspace_dir().join(strm).join("peer.bin")
 }
 
+/// AI 译文的落盘位置：`question.<lang>.md`（lang 用来区分中/英文，避免互相覆盖）
+///
+/// 换算成文件名前把非法字符剔掉：语言名可能是「简体中文 / English」这种。
+pub fn workspace_translation(strm: &str, lang: &str) -> PathBuf {
+    workspace_dir().join(strm).join(format!("question.{}.md", lang_tag(lang)))
+}
+
+/// 语言 → 文件名里的一段短标识。
+///
+/// 只留 ASCII 会丢掉「简体中文」这类名字，所以先按常见语言映射成 zh/en，
+/// 其它语言退化成哈希，保证不同语言永远落在不同文件、且不产生非法字符。
+fn lang_tag(lang: &str) -> String {
+    let lower = lang.trim().to_lowercase();
+
+    if lower.contains('中') || lower.contains("zh") || lower.contains("chinese") {
+        return "zh".to_string();
+    }
+    if lower.contains("english") || lower == "en" {
+        return "en".to_string();
+    }
+    if lower.contains('日') || lower.contains("ja") || lower.contains("japanese") {
+        return "ja".to_string();
+    }
+
+    let ascii: String = lower.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if !ascii.is_empty() {
+        return ascii;
+    }
+
+    let mut hash: u64 = 1469598103934665603;
+    for byte in lang.bytes() {
+        hash ^= byte as u64;
+        hash = hash.wrapping_mul(1099511628211);
+    }
+    format!("l{:x}", hash & 0xffff_ffff)
+}
+
 /// 通讯题里 B 程序的私有输入（A 用样例）
 pub fn workspace_peer_input(strm: &str) -> PathBuf {
     workspace_dir().join(strm).join("peer.in")
@@ -176,6 +213,16 @@ pub fn load_code_template() -> String {
         Ok(content) if !content.trim().is_empty() => content,
         _ => BUILTIN_TEMPLATE.to_string(),
     }
+}
+
+/// 抓下来的原始页面（HTML）。留着它，换解析器 / 重新解析时不用再抓一遍。
+pub fn workspace_question_raw(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("question.raw.html")
+}
+
+/// 题面文件的路径（不读内容，给需要自己处理错误的调用方）
+pub fn workspace_question_markdown(strm: &str) -> Result<PathBuf, String> {
+    Ok(workspace_dir().join(strm).join("question.md"))
 }
 
 #[tauri::command]

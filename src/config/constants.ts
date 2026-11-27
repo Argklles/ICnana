@@ -109,6 +109,8 @@ export const DEFAULT_AI_CONFIG = {
   baseUrl: "https://api.deepseek.com/v1",
   model: "deepseek-chat",
   apiKey: "",
+  // 默认关：内置解析器够用、免费、离线可跑；想更抗页面改版再打开
+  parseStatements: false,
 };
 
 /** 可翻译的目标语言 */

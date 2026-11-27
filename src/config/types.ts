@@ -131,4 +131,6 @@ export interface AiConfig {
   baseUrl: string;
   model: string;
   apiKey: string;
+  /** 拉题时用 AI 把原始页面转成 Markdown；关掉就走内置解析器 */
+  parseStatements: boolean;
 }

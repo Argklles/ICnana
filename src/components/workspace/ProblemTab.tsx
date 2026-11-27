@@ -37,11 +37,15 @@ interface ProblemTabProps {
   active?: boolean;
   onImportMarkdown?: (content: string) => void | Promise<void>;
   onImportSamples?: (pairs: SamplePair[]) => void | Promise<void>;
-  /** AI 译文（没有就是空串） */
-  translated?: string;
+  /** 各语言的译文：{ "简体中文": "...", "English": "..." } */
+  translations?: Record<string, string>;
   translateLang?: string;
   translating?: boolean;
-  onTranslate?: (lang: string) => void | Promise<void>;
+  onTranslate?: (lang: string, force?: boolean) => void | Promise<void>;
+  /** 在已有译文之间切换（不触发翻译） */
+  onSelectLang?: (lang: string) => void;
+  /** 用已存的原始页面重新解析（不重新抓） */
+  onReparse?: () => void | Promise<void>;
 }
 
 const KATEX_DELIMITERS = [
@@ -73,7 +77,9 @@ const SANITIZE_SCHEMA = {
  */
 export function extractSamplePairs(markdown: string): SamplePair[] {
   const blocks: string[] = [];
-  const fence = /```[^\n]*\n([\s\S]*?)```/g;
+  // 只抓「裸围栏」（``` 后面直接换行）。带 info string 的（比如 ```text）
+  // 是输入/输出格式说明，不是样例数据
+  const fence = /```[ \t]*\n([\s\S]*?)```/g;
   let m: RegExpExecArray | null;
   while ((m = fence.exec(markdown))) blocks.push(m[1]);
 
@@ -88,16 +94,35 @@ export function extractSamplePairs(markdown: string): SamplePair[] {
   return pairs;
 }
 
+/** hast 节点的最小结构（只用到这几个字段，没必要引整套类型） */
+interface HastNode {
+  type?: string;
+  value?: string;
+  tagName?: string;
+  properties?: { className?: string[] };
+  children?: HastNode[];
+}
+
+/** 把 hast 节点拍平成纯文本（代码块取原文用） */
+function hastText(node: HastNode | null | undefined): string {
+  if (!node) return "";
+  if (node.type === "text") return node.value ?? "";
+  if (Array.isArray(node.children)) return node.children.map(hastText).join("");
+  return "";
+}
+
 export default function ProblemTab({
   markdown,
   loading,
   active,
   onImportMarkdown,
   onImportSamples,
-  translated,
+  translations,
   translateLang,
   translating,
   onTranslate,
+  onSelectLang,
+  onReparse,
 }: ProblemTabProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const fileRef = useRef<HTMLInputElement | null>(null);
@@ -105,14 +130,18 @@ export default function ProblemTab({
   const [showOriginal, setShowOriginal] = useState(false);
   const [translateError, setTranslateError] = useState("");
 
-  // 切到新题目/新译文时回到译文视图
+  const cache = translations ?? {};
+  const hasAnyTranslation = Object.values(cache).some((t) => !!t);
+
+  // 切到新题目时回到「有译文就显示译文」
   useEffect(() => {
     setShowOriginal(false);
     setTranslateError("");
-  }, [translated, markdown]);
+  }, [markdown]);
 
-  const hasTranslation = !!translated;
-  const displayMarkdown = hasTranslation && !showOriginal ? translated! : markdown;
+  // 当前显示：选中的语言 → 该语言译文；否则原文
+  const activeLang = translateLang && cache[translateLang] ? translateLang : "";
+  const displayMarkdown = activeLang && !showOriginal ? cache[activeLang] : markdown;
 
   const pairs = useMemo(() => extractSamplePairs(markdown), [markdown]);
 
@@ -137,26 +166,38 @@ export default function ProblemTab({
             <img loading="lazy" style={{ maxWidth: "100%", borderRadius: 6 }} {...props} />
           ),
           // 每个代码块右上角挂个复制按钮（样例块尤其需要）
-          pre: ({ node, children, ...props }: any) => (
-            <div className="problem-pre">
-              <button
-                type="button"
-                className="problem-pre-copy"
-                onClick={(e) => {
-                  const text = e.currentTarget.parentElement?.querySelector("pre")?.innerText ?? "";
-                  navigator.clipboard?.writeText(text);
-                  setCopied(Date.now());
-                  setTimeout(() => setCopied(null), 1200);
-                }}
-              >
-                复制
-              </button>
-              <pre {...props}>{children}</pre>
-            </div>
-          ),
+          pre: ({ node }: { node?: HastNode }) => {
+            // 代码块自己取原文渲染：里面的 <code> 不再走下面的行内代码分支，
+            // 否则没有 language- 的围栏块（题面里最常见）会被当成行内代码，每行一块灰底
+            const raw = hastText(node);
+            const codeNode = node?.children?.find((c) => c.tagName === "code");
+            const langClass =
+              codeNode?.properties?.className?.find?.((c: string) => c.startsWith("language-")) ?? "";
+            return (
+              <div className="problem-pre">
+                <button
+                  type="button"
+                  className="problem-pre-copy"
+                  onClick={(e) => {
+                    const text = e.currentTarget.parentElement?.querySelector("pre")?.innerText ?? "";
+                    navigator.clipboard?.writeText(text);
+                    setCopied(Date.now());
+                    setTimeout(() => setCopied(null), 1200);
+                  }}
+                >
+                  {copied ? "已复制" : "复制"}
+                </button>
+                <pre>
+                  <code className={langClass}>{raw}</code>
+                </pre>
+              </div>
+            );
+          },
           // react-markdown v9+ 不再传 inline：靠 className 判断是不是代码块
-          code: ({ node, className, children, ...props }: any) => {
-            const isBlock = typeof className === "string" && className.includes("language-");
+          code: ({ node, className, children, ...props }: React.ComponentProps<"code"> & { node?: HastNode }) => {
+            const text = hastText(node);
+            const isBlock =
+              (typeof className === "string" && className.includes("language-")) || text.includes("\n");
             return isBlock ? (
               <code className={className} {...props}>
                 {children}
@@ -188,40 +229,90 @@ export default function ProblemTab({
             <button
               type="button"
               className="problem-tab-btn"
-              onClick={() => onImportSamples(pairs)}
-              title="把题面里成对的代码块当作输入/输出样例"
+              onClick={() => {
+                const ok = window.confirm(
+                  `会用题面里的 ${pairs.length} 对样例覆盖当前全部测试用例，继续吗？`
+                );
+                if (ok) onImportSamples?.(pairs);
+              }}
+              title="从题面里抓成对的代码块，覆盖当前测试用例"
             >
               导入样例（{pairs.length} 对）
             </button>
           )}
           {onTranslate &&
-            TRANSLATE_LANGS.map((lang) => (
+            TRANSLATE_LANGS.map((lang) => {
+              const cached = !!cache[lang.key];
+              const active = !showOriginal && translateLang === lang.key;
+              return (
+                <button
+                  key={lang.key}
+                  type="button"
+                  className={`problem-tab-btn${active ? " active" : ""}`}
+                  disabled={translating}
+                  onClick={async () => {
+                    setTranslateError("");
+                    setShowOriginal(false);
+                    if (cached) {
+                      onSelectLang?.(lang.key); // 已翻译过：只是切显示，不花钱
+                      return;
+                    }
+                    try {
+                      await onTranslate(lang.key);
+                    } catch (e) {
+                      setTranslateError(String(e));
+                    }
+                  }}
+                  title={cached ? `已缓存 question.${lang.key === "English" ? "en" : "zh"}.md` : `用 AI 把题面翻译成${lang.label}`}
+                >
+                  {translating ? "翻译中…" : cached ? lang.label : `翻译成${lang.label}`}
+                </button>
+              );
+            })}
+
+          {hasAnyTranslation && (
+            <>
               <button
-                key={lang.key}
+                type="button"
+                className={`problem-tab-btn${showOriginal ? " active" : ""}`}
+                onClick={() => setShowOriginal(true)}
+              >
+                原文
+              </button>
+              <button
                 type="button"
                 className="problem-tab-btn"
                 disabled={translating}
+                title="忽略缓存，重新调用一次 AI"
                 onClick={async () => {
                   setTranslateError("");
                   try {
-                    await onTranslate(lang.key);
+                    await onTranslate?.(translateLang || "简体中文", true);
                   } catch (e) {
                     setTranslateError(String(e));
                   }
                 }}
-                title={`用 AI 把题面翻译成${lang.label}`}
               >
-                {translating ? "翻译中…" : `翻译成${lang.label}`}
+                重新翻译
               </button>
-            ))}
+            </>
+          )}
 
-          {hasTranslation && (
+          {onReparse && (
             <button
               type="button"
               className="problem-tab-btn"
-              onClick={() => setShowOriginal((v) => !v)}
+              title="用已保存的原始页面重新解析（不重新抓题）"
+              onClick={async () => {
+                setTranslateError("");
+                try {
+                  await onReparse();
+                } catch (e) {
+                  setTranslateError(String(e));
+                }
+              }}
             >
-              {showOriginal ? `看译文（${translateLang}）` : "看原文"}
+              重新解析
             </button>
           )}
 

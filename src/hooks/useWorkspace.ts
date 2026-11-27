@@ -1,7 +1,8 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState , useRef , useEffect} from "react";
 import { TestCase , QuestionMeta, WorkspaceFile, Collection, CompileSettings, AiConfig } from "../config/types"
-import { FAVORITES_ID } from "../config/constants"
+import { FAVORITES_ID, TRANSLATE_LANGS } from "../config/constants"
+import { useTauriEvent } from "./useTauriEvent"
 
 export function useWorkspace() {
 
@@ -14,7 +15,8 @@ export function useWorkspace() {
     /** 题面正在从磁盘读（用于区分「加载中」和「确实没有题面」） */
     const [problemLoading, setProblemLoading] = useState(false);
     useEffect(() => { problemMarkdownRef.current = problemMarkdown; }, [problemMarkdown]);
-    const [translatedMarkdown, setTranslatedMarkdown] = useState<string>("");
+    /** 各语言的译文：{ "简体中文": "...", "English": "..." } */
+    const [translations, setTranslations] = useState<Record<string, string>>({});
     const [translateLang, setTranslateLang] = useState<string>("");
     const [translating, setTranslating] = useState(false);
     const [collections, setCollections] = useState<Collection[]>([]);
@@ -158,8 +160,18 @@ export function useWorkspace() {
 
         // 4. 更新 UI 状态
         setActiveFile(filename);
-        setTranslatedMarkdown("");
+        setTranslations({});
         setTranslateLang("");
+        // 之前翻过的题直接读缓存（每种语言一个文件），不用再调 API
+        for (const langItem of TRANSLATE_LANGS) {
+          invoke<string>("load_translation", { filename, lang: langItem.key })
+            .then((text) => {
+              if (text.trim()) {
+                setTranslations((prev) => ({ ...prev, [langItem.key]: text }));
+              }
+            })
+            .catch(() => {});
+        }
         localStorage.setItem("icnana_active_file", filename);
     };
 
@@ -180,26 +192,41 @@ export function useWorkspace() {
     };
 
     /** 调 AI 翻译当前题面；结果缓存进 translatedMarkdown，供界面切换显示 */
-    const translateProblem = async (lang: string, config: AiConfig) => {
+    const translateProblem = async (lang: string, config: AiConfig, force = false) => {
         const stem = activeFileRef.current;
         if (!stem) return;
-        const source = problemMarkdownRef.current;
-        if (!source.trim()) throw new Error("这道题还没有题面可翻");
+        if (!problemMarkdownRef.current.trim()) throw new Error("这道题还没有题面可翻");
 
         setTranslating(true);
         try {
-            const translated = await invoke<string>("ai_translate_markdown", {
-                markdown: source,
-                targetLanguage: lang,
+            // 后端先查 <题目>/question.<lang>.md，命中就不调 API（省钱）
+            const translated = await invoke<string>("translate_problem_cached", {
+                filename: stem,
+                lang,
                 config,
+                force,
             });
-            setTranslatedMarkdown(translated);
+            setTranslations((prev) => ({ ...prev, [lang]: translated }));
             setTranslateLang(lang);
             return translated;
         } finally {
             setTranslating(false);
         }
     };
+
+    /** 用已存的原始页面重新解析题面（不重新抓、免费） */
+    const reparseProblem = async () => {
+        const stem = activeFileRef.current;
+        if (!stem) throw new Error("还没有打开题目");
+        const markdown = await invoke<string>("reparse_problem", { stem });
+        setproblemMarkdown(markdown);
+        setTranslations({});
+        setTranslateLang("");
+        return markdown;
+    };
+
+    /** 在已有译文之间切换（不触发翻译、不花钱） */
+    const selectTranslateLang = (lang: string) => setTranslateLang(lang);
 
     /** 导入一份外部 Markdown 当作题面：写到 <题目>/question.md 并立即刷新 */
     const importProblemMarkdown = async (content: string) => {
@@ -208,6 +235,20 @@ export function useWorkspace() {
         await invoke("save_question_markdown", { filename: stem, content });
         setproblemMarkdown(content);
     };
+
+    // 后端抓完题面会发 markdown_updated：只有它是当前题时才刷新，
+    // 否则会把用户正在看的另一道题覆盖掉
+    useTauriEvent<string>("markdown_updated", (stem) => {
+        if (stem !== activeFileRef.current) return;
+        invoke<string>("load_question_markdown", { filename: stem })
+            .then((text) => {
+                setproblemMarkdown(text);
+                // 题面变了，已有的译文就过期了
+                setTranslations({});
+                setTranslateLang("");
+            })
+            .catch((e) => console.error("刷新题面失败:", e));
+    });
 
     // ── 运行全部样例（由右侧「测试用例」面板的按钮触发）─────────
     const runAll = async (settings: CompileSettings, concurrency: number) => {
@@ -304,9 +345,10 @@ export function useWorkspace() {
         problemMarkdown, setproblemMarkdown,
         problemLoading,
         importProblemMarkdown,
+        reparseProblem,
         importSamples,
         translateProblem,
-        translatedMarkdown, translateLang, translating,
+        translations, translateLang, translating, selectTranslateLang,
         collections, setCollections,
         //方法
         runAll,

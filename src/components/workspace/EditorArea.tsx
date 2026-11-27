@@ -1,8 +1,9 @@
 import { useState, useEffect, useRef } from "react";
 import Editor, { useMonaco } from "@monaco-editor/react";
+import type { Monaco } from "@monaco-editor/react";
 import 'katex/dist/katex.min.css';
 import { invoke } from "@tauri-apps/api/core";
-import { CompileSettings } from "../../config/types";
+import { CompileSettings, QuestionMeta, TestCase } from "../../config/types";
 import { CodeTheme } from "../../config/constants";
 import { COMMON_COLORS, THEME_RULES } from "../../config/codeThemes";
 import { lazy, Suspense } from "react";
@@ -16,7 +17,7 @@ const InteractorTab = lazy(() => import("./InteractorTab"));
  *
  * 颜色表在 config/codeThemes.ts，设置页改的 tokenColors 会在这里覆盖预设。
  */
-function defineEditorTheme(monaco: any, tokenColors: Record<string, string>) {
+function defineEditorTheme(monaco: Monaco, tokenColors: Record<string, string>) {
   for (const name of ["contrast", "soft", "mono"]) {
     const rules = THEME_RULES[name].map((rule) => {
       const custom = tokenColors[rule.token];
@@ -37,7 +38,7 @@ interface EditorAreaProps {
   code: string;
   setCode: (val: string) => void;
   indentSize: number;
-  problemMeta: any; // 替换为 QuestionMeta | null
+  problemMeta: QuestionMeta | null;
   problemMarkdown: string;
   problemLoading?: boolean;
   /** 导入外部 Markdown 当题面 */
@@ -45,12 +46,14 @@ interface EditorAreaProps {
   /** 把题面里的样例对批量写进 cases.json */
   onImportSamples?: (pairs: { input: string; output: string }[]) => void | Promise<void>;
   /** AI 译文与翻译动作 */
-  translatedMarkdown?: string;
+  translations?: Record<string, string>;
   translateLang?: string;
   translating?: boolean;
-  onTranslate?: (lang: string) => void | Promise<void>;
-  testCases: any[]; // 替换为 TestCase[]
-  setProblemMeta: (meta: any) => void;
+  onTranslate?: (lang: string, force?: boolean) => void | Promise<void>;
+  onSelectLang?: (lang: string) => void;
+  onReparse?: () => void | Promise<void>;
+  testCases: TestCase[];
+  setProblemMeta: (meta: QuestionMeta | null) => void;
   compileSettings: CompileSettings;
   tabShortcut: string;
   codeTheme: CodeTheme;
@@ -68,10 +71,12 @@ export default function EditorArea({
   problemLoading,
   onImportMarkdown,
   onImportSamples,
-  translatedMarkdown,
+  translations,
   translateLang,
   translating,
   onTranslate,
+  onSelectLang,
+  onReparse,
   testCases,
   setProblemMeta,
   compileSettings,
@@ -157,7 +162,7 @@ export default function EditorArea({
       if (!code || !code.trim() || !activeFile) return;
       try {
         const errStr = await invoke<string>("check_syntax", { filename: activeFile, code, settings: compileSettings });
-        const markers: any[] = [];
+        const markers: { severity: number; message: string; startLineNumber: number; startColumn: number; endLineNumber: number; endColumn: number }[] = [];
         if (errStr) {
           const lines = errStr.split("\n");
           const regex = /:(\d+):(\d+):\s*(error|warning|fatal error|错误|警告|致命错误):\s*(.*)/i;
@@ -195,7 +200,15 @@ export default function EditorArea({
     if (!activeFile) return;
     try {
       await invoke("set_problem_type", { stem: activeFile, problemType: type });
-      setProblemMeta({ ...(problemMeta ?? {}), problemType: type });
+      // problemMeta 可能为 null（本地题还没读元数据）：用默认值兜底
+      setProblemMeta({
+        name: problemMeta?.name ?? activeFile,
+        group: problemMeta?.group ?? "",
+        url: problemMeta?.url ?? "",
+        timeLimit: problemMeta?.timeLimit ?? 2000,
+        memoryLimit: problemMeta?.memoryLimit ?? 256,
+        problemType: type,
+      });
       if (type === "normal") {
         setViewMode(prev => (prev === "interactive" ? "code" : prev));
       } else {
@@ -370,10 +383,12 @@ export default function EditorArea({
                     active={!!activeFile}
                     onImportMarkdown={onImportMarkdown}
                     onImportSamples={onImportSamples}
-                    translated={translatedMarkdown}
+                    translations={translations}
                     translateLang={translateLang}
                     translating={translating}
                     onTranslate={onTranslate}
+                    onSelectLang={onSelectLang}
+                    onReparse={onReparse}
                   />
                 </Suspense>
               )}

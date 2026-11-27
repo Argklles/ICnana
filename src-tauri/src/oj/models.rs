@@ -113,3 +113,76 @@ pub fn detect_oj(url: &str) -> String {
     };
     oj.to_string()
 }
+/// 时间限制的合理区间（毫秒）：100ms ~ 1 分钟。
+/// 竞赛题极少超过 1 分钟；超过的基本是单位搞错（微秒）或字段被塞了别的东西，
+/// 那种情况宁可回落默认值，也不要让判题等上几小时。
+pub const MIN_TIME_LIMIT: u64 = 100;
+pub const MAX_TIME_LIMIT: u64 = 60_000;
+/// 内存限制的合理区间（MB）：16MB ~ 64GB
+pub const MIN_MEMORY_LIMIT: u64 = 16;
+pub const MAX_MEMORY_LIMIT: u64 = 65_536;
+
+/// 清洗 CC 传来的时间限制。
+///
+/// 有些 OJ 的 CC 适配器会把奇怪的东西塞进 timeLimit（牛客实测给的是题目 ID×1000，
+/// 换算下来 91 小时），直接拿来当超时会让判题永远不结束。
+pub fn sanitize_time_limit(raw: u64) -> u64 {
+    const DEFAULT: u64 = 2000;
+    if raw == 0 {
+        return DEFAULT;
+    }
+    // 看起来像「微秒」的话降一级试试（毫秒 = 微秒 / 1000）；
+    // 再离谱就认栽——不能靠不断除以 1000 去"凑"一个合理值
+    for candidate in [raw, raw / 1_000] {
+        if (MIN_TIME_LIMIT..=MAX_TIME_LIMIT).contains(&candidate) {
+            return candidate;
+        }
+    }
+    DEFAULT
+}
+
+/// 清洗内存限制；同样兜住「单位搞错」和「明显是别的字段」的情况
+pub fn sanitize_memory_limit(raw: u64) -> u64 {
+    const DEFAULT: u64 = 256;
+    if raw == 0 {
+        return DEFAULT;
+    }
+    for candidate in [raw, raw / 1024] {
+        if (MIN_MEMORY_LIMIT..=MAX_MEMORY_LIMIT).contains(&candidate) {
+            return candidate;
+        }
+    }
+    DEFAULT
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    #[test]
+    fn absurd_time_limit_falls_back_to_default() {
+        // 牛客那种「pid × 1000」
+        assert_eq!(sanitize_time_limit(328_374_000), 2000);
+        assert_eq!(sanitize_time_limit(0), 2000);
+    }
+
+    #[test]
+    fn normal_time_limits_pass_through() {
+        assert_eq!(sanitize_time_limit(1000), 1000);
+        assert_eq!(sanitize_time_limit(3000), 3000);
+    }
+
+    #[test]
+    fn microsecond_time_limit_is_rescaled() {
+        // 2_000_000 微秒 = 2 秒
+        assert_eq!(sanitize_time_limit(2_000_000), 2000);
+    }
+
+    #[test]
+    fn memory_limits_are_clamped() {
+        assert_eq!(sanitize_memory_limit(256), 256);
+        assert_eq!(sanitize_memory_limit(262_144), 256); // KB → MB
+        assert_eq!(sanitize_memory_limit(4), 256);       // 明显不对，回落默认
+        assert_eq!(sanitize_memory_limit(0), 256);
+    }
+}

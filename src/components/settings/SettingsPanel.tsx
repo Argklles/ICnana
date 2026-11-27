@@ -6,7 +6,7 @@ import AppearanceSettings from "./AppearanceSettings";
 import { CODE_THEME_CHOICES } from "../../config/constants";
 import { TOKEN_KEYS, presetColor } from "../../config/codeThemes";
 import type { useSetting } from "../../hooks/useSetting";
-import { Select, fieldStyle, hintStyle, labelStyle, rowStyle } from "./ui";
+import { Select, Switch, fieldStyle, hintStyle, labelStyle, rowStyle } from "./ui";
 import { CONCURRENCY_CHOICES, OPT_CHOICES, STD_CHOICES, TAB_SHORTCUTS } from "../../config/constants";
 import type { TabShortcut } from "../../config/constants";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
@@ -328,6 +328,20 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
               placeholder="sk-..."
               onChange={(e) => updateAiConfig({ apiKey: e.target.value })}
             />
+          </div>
+
+          {/* 开关和标题同一行，说明文字整行放在下面，避免挤成两截 */}
+          <div style={{ display: "flex", alignItems: "center", gap: 10, marginTop: 4 }}>
+            <Switch
+              checked={aiConfig.parseStatements}
+              onChange={(v) => updateAiConfig({ parseStatements: v })}
+            />
+            <span style={{ fontSize: 13, color: "#c9d1d9" }}>拉题时用 AI 解析题面</span>
+          </div>
+          <div style={{ ...hintStyle, marginTop: 6 }}>
+            开启：抓到的原始html页面交给模型转成 Markdown——页面结构变了也能解析出题面。
+            <br />
+            关闭：走内置解析器（默认，免费、离线可用）。
           </div>
 
           <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 4 }}>

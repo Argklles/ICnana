@@ -83,6 +83,12 @@ pub fn run_communication(
     // 两条水管 + 两个 stderr 收集
     let a2b = pump_stdout(a_out, b_in.clone(), transcript.clone(), "[A→B] ");
     let b2a = pump_stdout(b_out, a_in.clone(), transcript.clone(), "[B→A] ");
+
+    // 抽水线程接手后，主线程立刻放掉自己那两份 writer。
+    // 否则一边退出、抽水线程结束时，另一边的 stdin 还因为主线程活着而不能关闭，
+    // 对面的 cin >> x 会一直等分隔符/EOF，活活耗到超时。
+    drop(a_in);
+    drop(b_in);
     let a_err_buf = Arc::new(Mutex::new(String::new()));
     let b_err_buf = Arc::new(Mutex::new(String::new()));
     let a_err_thread = drain(a_err, a_err_buf.clone(), "[A stderr] ");
@@ -188,7 +194,7 @@ pub fn run_communication(
     let b_ok = b_status.map(|s| s.success()).unwrap_or(false);
 
     let (status, message) = if a_ok && b_ok {
-        ("ac", "两边都正常结束")
+        ("ok", "两边都正常结束")
     } else if !a_ok && !b_ok {
         ("re", "两个程序都异常退出")
     } else if !a_ok {
@@ -242,7 +248,7 @@ int main(){ std::string s; std::cin >> s; std::cout << s << ":B" << std::endl; r
         let out = run_communication(&a, &b, "hi", "", CommOptions { time_limit_ms: 5000, stall_ms: 3000 })
             .expect("不该报错");
 
-        assert_eq!(out.status, "ac", "两边都正常退出应该判 ac，实际 {}：{}", out.status, out.message);
+        assert_eq!(out.status, "ok", "两边都正常退出应该判 ok，实际 {}：{}", out.status, out.message);
         assert!(out.transcript.contains("[A→B] A:hi"), "流水里要有 A 发出的内容：{}", out.transcript);
         assert!(out.transcript.contains("[B→A] A:hi:B"), "流水里要有 B 回传的内容：{}", out.transcript);
     }
@@ -289,5 +295,56 @@ int main(){ int x; std::cin >> x; return 0; }"#,
             .expect("不该报错");
 
         assert_eq!(out.status, "re", "A 非零退出应该判 re，实际 {}", out.status);
+    }
+}
+
+#[cfg(test)]
+mod eof_tests {
+    use super::*;
+    use crate::compiler::cpp_gcc::{compile_code_with, test_compile_lock};
+    use crate::compiler::options::CompileOptions;
+
+    fn build(name: &str, code: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("icnana-comm-{name}"));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let src = dir.join("main.cpp");
+        let bin = dir.join("main.bin");
+        std::fs::write(&src, code).unwrap();
+        compile_code_with(&src, &bin, &CompileOptions::from_settings(None)).expect("编译失败");
+        bin
+    }
+
+    /// 一方退出后，另一方必须立刻读到 EOF 并正常结束——
+    /// 否则 `cin >> x` 会一直等分隔符，最后被误判成 TLE（实测踩到过）
+    #[test]
+    fn peer_gets_eof_when_the_other_side_exits() {
+        let _guard = test_compile_lock();
+
+        // A：读一个数、算两倍、**不换行**直接输出然后退出
+        let a = build(
+            "eof-a",
+            r#"#include <iostream>
+int main(){ int x; std::cin >> x; std::cout << x * 2; return 0; }"#,
+        );
+        // B：等一个数（这个数只能是 A 发来的，没有换行结尾）
+        let b = build(
+            "eof-b",
+            r#"#include <iostream>
+int main(){ int y; std::cin >> y; std::cout << y * 3 << std::endl; return 0; }"#,
+        );
+
+        let started = std::time::Instant::now();
+        let out = run_communication(&a, &b, "2", "", CommOptions { time_limit_ms: 8000, stall_ms: 5000 })
+            .expect("不该报错");
+
+        assert_ne!(out.status, "tle", "不该等到超时：{}", out.message);
+        assert!(
+            started.elapsed() < std::time::Duration::from_secs(6),
+            "应该在 EOF 后立刻结束，实际等了 {:?}",
+            started.elapsed()
+        );
+        assert!(out.transcript.contains("[A→B] 4"), "A 的输出没到 B：{}", out.transcript);
+        assert!(out.transcript.contains("12"), "B 没算出结果：{}", out.transcript);
     }
 }

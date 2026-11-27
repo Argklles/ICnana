@@ -1,8 +1,11 @@
-import { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import Editor from "@monaco-editor/react";
 import { invoke } from "@tauri-apps/api/core";
-import { CompileSettings } from "../../config/types";
+import { CompileSettings, QuestionMeta, TestCase } from "../../config/types";
+import type { ConsoleSeg as ConsoleSegShared } from "./interactor/types";
 import { useTauriEvent } from "../../hooks/useTauriEvent";
+import PeerMode from "./interactor/PeerMode";
+import ManualMode from "./interactor/ManualMode";
 
 /**
  * 交互器标签页：有交互器时跑自动对拍，没有时切「手动对答」人工扮演交互器。
@@ -17,8 +20,8 @@ interface InteractorTabProps {
   activeFile: string;
   code: string;
   indentSize: number;
-  problemMeta: any;
-  testCases: any[];
+  problemMeta: QuestionMeta | null;
+  testCases: TestCase[];
   compileSettings: CompileSettings;
 }
 
@@ -43,7 +46,7 @@ export default function InteractorTab({
   const manualSessionRef = useRef<string | null>(null);   // 过滤串台事件用
   const manualStartingRef = useRef(false);                // 同步占位，防止连点两下发两个进程
   const [manualStarting, setManualStarting] = useState(false);
-  type ConsoleSeg = { kind: "in" | "out" | "sys"; text: string };
+  type ConsoleSeg = ConsoleSegShared;
   const [consoleSegs, setConsoleSegs] = useState<ConsoleSeg[]>([]);
 
   const pushOut = (text: string) => setConsoleSegs(prev => {
@@ -77,7 +80,7 @@ export default function InteractorTab({
   }, [consoleSegs]);
 
   // 复制时把行首的 < / > 前缀去掉，保证粘出去是干净内容
-  const handleConsoleCopy = (e: any) => {
+  const handleConsoleCopy = (e: React.ClipboardEvent<HTMLDivElement>) => {
     const selection = window.getSelection?.()?.toString() ?? "";
     if (!selection) return;
     const cleaned = selection
@@ -89,7 +92,7 @@ export default function InteractorTab({
   };
 
   const statusColor = (status: string) =>
-    status === "ac" ? "#40b864"
+    status === "ok" || status === "ac" ? "#40b864"
     : status === "tle" ? "#f0b72f"
     : status === "error" ? "#c98bdb"
     : "#f44336";
@@ -138,7 +141,7 @@ export default function InteractorTab({
     setInteractiveResult(null);
     try {
       await invoke("save_peer", { filename: activeFile, code: peerCode });
-      const inputA = peerInputA || (testCases.find((c: any) => c.input && c.input.trim())?.input ?? "");
+      const inputA = peerInputA || (testCases.find((c) => c.input && c.input.trim())?.input ?? "");
       const res = await invoke<InteractiveResult>("judge_communication", {
         filename: activeFile,
         codeA: code,
@@ -149,7 +152,7 @@ export default function InteractorTab({
         settings: compileSettings,
       });
       setInteractiveResult(res);
-    } catch (e: any) {
+    } catch (e) {
       setInteractiveResult({ status: "error", message: String(e), transcript: "" });
     } finally {
       setRunningInteractive(false);
@@ -168,7 +171,7 @@ export default function InteractorTab({
     setInteractiveResult(null);
     try {
       // 交互题通常只有一组数据：取第一个非空的测试用例输入当作 argv[1]
-      const input = testCases.find((c: any) => c.input && c.input.trim())?.input ?? "";
+      const input = testCases.find((c) => c.input && c.input.trim())?.input ?? "";
       const res = await invoke<InteractiveResult>("judge_interactive", {
         filename: activeFile,
         code,
@@ -178,7 +181,7 @@ export default function InteractorTab({
         settings: compileSettings,
       });
       setInteractiveResult(res);
-    } catch (e: any) {
+    } catch (e) {
       setInteractiveResult({ status: "error", message: String(e), transcript: "" });
     } finally {
       setRunningInteractive(false);
@@ -205,7 +208,7 @@ export default function InteractorTab({
         settings: compileSettings,
       });
       setManualSession(sessionId);
-    } catch (e: any) {
+    } catch (e) {
       manualSessionRef.current = null;
       pushSys(String(e));
     } finally {
@@ -221,7 +224,7 @@ export default function InteractorTab({
     setConsoleSegs(prev => [...prev, { kind: "in", text: line }]);
     try {
       await invoke("send_interaction_input", { session: manualSession, text: line });
-    } catch (e: any) {
+    } catch (e) {
       pushSys(`[发送失败] ${e}`);
     }
   };
@@ -329,54 +332,17 @@ export default function InteractorTab({
                 )}
 
                 {interactiveMode === "peer" && (
-                  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                    <div style={{ flex: interactiveResult ? "0 0 45%" : 1, minHeight: 0 }}>
-                      <Editor
-                        height="100%"
-                        path="peer.cpp"
-                        defaultLanguage="cpp"
-                        theme={editorTheme}
-                        value={peerCode}
-                        onChange={(v) => setPeerCode(v || "")}
-                        options={{
-                          fontSize: 14,
-                          minimap: { enabled: false },
-                          automaticLayout: true,
-                          tabSize: indentSize,
-                          insertSpaces: true,
-                          padding: { top: 10 },
-                          cursorBlinking: "smooth",
-                          cursorSmoothCaretAnimation: "on",
-                          cursorWidth: 2,
-                          smoothScrolling: true,
-                          mouseWheelScrollSensitivity: 1.2,
-                          scrollbar: { vertical: "visible" },
-                        }}
-                      />
-                    </div>
-
-                    <div style={{ display: "flex", gap: 8, padding: "8px 10px", borderTop: "1px solid var(--border)", flexShrink: 0 }}>
-                      <label style={{ flex: 1, fontSize: 11, color: "var(--text-dim)" }}>
-                        A 的输入（留空用第一个样例）
-                        <textarea
-                          value={peerInputA}
-                          onChange={(e) => setPeerInputA(e.target.value)}
-                          placeholder="默认取样例 #1 的输入"
-                          style={{ width: "100%", height: 54, marginTop: 4, background: "var(--bg-input)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, fontSize: 11, padding: 4, resize: "vertical" }}
-                        />
-                      </label>
-                      <label style={{ flex: 1, fontSize: 11, color: "var(--text-dim)" }}>
-                        B 的输入
-                        <textarea
-                          value={peerInput}
-                          onChange={(e) => setPeerInput(e.target.value)}
-                          placeholder="只发给 B 的数据"
-                          style={{ width: "100%", height: 54, marginTop: 4, background: "var(--bg-input)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, fontSize: 11, padding: 4, resize: "vertical" }}
-                        />
-                      </label>
-                    </div>
-
-                    {interactiveResult && (
+                  <PeerMode
+                    peerCode={peerCode}
+                    setPeerCode={setPeerCode}
+                    peerInput={peerInput}
+                    setPeerInput={setPeerInput}
+                    peerInputA={peerInputA}
+                    setPeerInputA={setPeerInputA}
+                    hasResult={!!interactiveResult}
+                    editorTheme={editorTheme}
+                    indentSize={indentSize}
+                    resultPanel={interactiveResult && (
                       <div style={{ flex: 1, minHeight: 0, overflowY: "auto", borderTop: "1px solid var(--border)", background: "rgba(0,0,0,0.35)", padding: "8px 12px" }}>
                         <div style={{ color: statusColor(interactiveResult.status), fontSize: 12, marginBottom: 6, whiteSpace: "pre-wrap", fontWeight: 600 }}>
                           {interactiveResult.status.toUpperCase()} · {interactiveResult.message}
@@ -386,85 +352,23 @@ export default function InteractorTab({
                         </pre>
                       </div>
                     )}
-                  </div>
+                  />
                 )}
 
                 {interactiveMode === "manual" && (
-                  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
-                    <div ref={consoleRef} className="console-body" onCopy={handleConsoleCopy} style={{ flex: 1, overflowY: "auto", background: "transparent", padding: "10px 12px" }}>
-                      <div style={{ fontSize: "12px", lineHeight: 1.55, color: "#c9d1d9", whiteSpace: "pre-wrap", fontFamily: "ui-monospace, Consolas, monospace" }}>
-                        {consoleSegs.length === 0 ? (
-                          <span style={{ color: "#5c6470" }}>
-                            点下面的「开始」把选手程序跑起来，然后在这里手敲交互器该说的话。{"\n"}
-                            没有提供交互器的交互题（Codeforces 一类）用这个模式自测。{"\n\n"}
-                            <span style={{ color: "#8ab4f8" }}>{"<"} 你发给程序的输入</span>{"    "}
-                            <span style={{ color: "#c9d1d9" }}>{">"} 程序的输出</span>
-                          </span>
-                        ) : (
-                          consoleSegs.map((seg, i) => {
-                            if (seg.kind === "sys") {
-                              return <div key={i} style={{ color: terminalColors.system }}>{seg.text}</div>;
-                            }
-                            if (seg.kind === "in") {
-                              // 一次可能粘贴多行，逐行加前缀
-                              return seg.text.split("\n").map((line, j) =>
-                                <div key={`${i}-${j}`} style={{ display: "flex", color: terminalColors.input }}>
-                                  <span style={{ width: 14, flexShrink: 0, userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}>{"<"}</span>
-                                  <span style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{line}</span>
-                                </div>
-                              );
-                            }
-                            return seg.text.split("\n").map((line, j) =>
-                              line === "" && j === seg.text.split("\n").length - 1
-                                ? null
-                                : <div key={`${i}-${j}`} style={{ display: "flex", color: terminalColors.output }}>
-                                    <span style={{ width: 14, flexShrink: 0, userSelect: "none", WebkitUserSelect: "none", pointerEvents: "none" }}>{">"}</span>
-                                    <span style={{ whiteSpace: "pre-wrap", wordBreak: "break-word" }}>{line}</span>
-                                  </div>
-                            );
-                          })
-                        )}
-                      </div>
-                    </div>
-                    <div style={{ display: "flex", gap: "6px", padding: "8px 12px", borderTop: "1px solid var(--border)", background: "transparent" }}>
-                      <textarea
-                        value={manualInput}
-                        onChange={e => setManualInput(e.target.value)}
-                        onKeyDown={e => {
-                          // 单行内容直接回车发；多行内容用 Ctrl/Cmd + Enter 发
-                          if (e.key === "Enter" && (e.ctrlKey || e.metaKey || !manualInput.includes("\n"))) {
-                            e.preventDefault();
-                            sendManualInput();
-                          }
-                        }}
-                        rows={2}
-                        placeholder="要发给程序的内容，可多行；回车发送，Ctrl+Enter 也可"
-                        style={{ flex: 1, minWidth: 0, background: "var(--bg-input)", border: "1px solid var(--border)", borderRadius: "6px", color: "var(--text)", padding: "6px 8px", fontSize: "12px", outline: "none", resize: "vertical", fontFamily: "ui-monospace, Consolas, monospace" }}
-                      />
-                      <button
-                        onClick={sendManualInput}
-                        disabled={!manualSession}
-                        className="ghost-btn"
-                        style={{ opacity: manualSession ? 1 : 0.45, cursor: manualSession ? "pointer" : "not-allowed" }}
-                      >
-                        发送
-                      </button>
-                      {manualSession ? (
-                        <button onClick={stopManualInteraction} className="ghost-btn" style={{ color: "#ff9b93", borderColor: "rgba(255,86,87,0.45)" }}>
-                          停止
-                        </button>
-                      ) : (
-                        <button
-                          onClick={startManualInteraction}
-                          disabled={manualStarting}
-                          className="ghost-btn"
-                          style={{ color: "var(--accent-blue)", borderColor: "rgba(110,168,254,0.45)", fontWeight: 700, opacity: manualStarting ? 0.6 : 1, cursor: manualStarting ? "wait" : "pointer" }}
-                        >
-                          {manualStarting ? "启动中…" : "开始"}
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                  <ManualMode
+                    consoleRef={consoleRef}
+                    consoleSegs={consoleSegs}
+                    terminalColors={terminalColors}
+                    manualInput={manualInput}
+                    setManualInput={setManualInput}
+                    manualSession={manualSession}
+                    manualStarting={manualStarting}
+                    sendManualInput={sendManualInput}
+                    startManualInteraction={startManualInteraction}
+                    stopManualInteraction={stopManualInteraction}
+                    handleConsoleCopy={handleConsoleCopy}
+                  />
                 )}
               </div>
   );

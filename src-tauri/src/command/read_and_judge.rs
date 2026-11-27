@@ -70,16 +70,13 @@ pub const DEFAULT_MEMORY_LIMIT: u64 = 256;
 
 /// 从 question.json 里读出时间 / 内存限制，缺字段用兜底值
 pub fn limits_from_question(q: &serde_json::Value) -> (u64, u64) {
-    let time = q
-        .get("timeLimit")
-        .and_then(|v| v.as_u64())
-        .filter(|v| *v > 0)
-        .unwrap_or(DEFAULT_TIME_LIMIT);
-    let memory = q
-        .get("memoryLimit")
-        .and_then(|v| v.as_u64())
-        .filter(|v| *v > 0)
-        .unwrap_or(DEFAULT_MEMORY_LIMIT);
+    // 老存档里可能已经存了坏值（比如牛客的 pid×1000），这里统一洗一遍
+    let time = crate::oj::models::sanitize_time_limit(
+        q.get("timeLimit").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_TIME_LIMIT),
+    );
+    let memory = crate::oj::models::sanitize_memory_limit(
+        q.get("memoryLimit").and_then(|v| v.as_u64()).unwrap_or(DEFAULT_MEMORY_LIMIT),
+    );
     (time, memory)
 }
 
@@ -250,7 +247,7 @@ pub struct InteractiveResult {
     pub transcript: String,
 }
 
-fn stem_of(filename: &str) -> String {
+pub(crate) fn stem_of(filename: &str) -> String {
     filename.trim_end_matches(".cpp").to_string()
 }
 
@@ -435,7 +432,9 @@ pub async fn judge_communication(
         &input_b,
         crate::compiler::communication::CommOptions {
             time_limit_ms,
-            stall_ms: time_limit.max(1000),
+            // 死锁窗口固定 5 秒：只要两边都不出声就说明互相在等，
+            // 跟题目的时限无关（时限再大也不该在这儿干等）
+            stall_ms: 5_000,
         },
     );
 

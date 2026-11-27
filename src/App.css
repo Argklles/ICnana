@@ -249,6 +249,15 @@ button {
   border-radius: 6px;
   overflow: auto;
   border: 1px solid #444c56;
+  /* 题面正文用无衬线，但样例和代码必须等宽，否则列对不齐 */
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
+  font-size: 13px;
+  line-height: 1.55;
+  tab-size: 4;
+}
+
+.problem-content-root code {
+  font-family: "JetBrains Mono", "Cascadia Code", Consolas, "SF Mono", Menlo, monospace;
 }
 
 /* ── 编辑器顶部标签栏 ─────────────────────────────── */
@@ -538,4 +547,150 @@ input[type="range"].range::-moz-range-thumb {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* ── 题面渲染 ───────────────────────────────────────────── */
+.problem-tab-root {
+  display: flex;
+  flex-direction: column;
+  height: 100%;
+  min-height: 0;
+}
+
+.problem-tab-toolbar {
+  display: flex;
+  gap: 8px;
+  padding: 8px 36px 0;
+  flex-shrink: 0;
+}
+
+.problem-tab-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+  color: var(--text-dim);
+  background: rgba(255, 255, 255, 0.06);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  border-radius: 6px;
+  cursor: pointer;
+  transition: background 0.15s, color 0.15s;
+}
+
+.problem-tab-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: var(--text);
+}
+
+.problem-empty {
+  margin-top: 80px;
+  text-align: center;
+  color: #888;
+}
+
+/* 代码块外层：给复制按钮定位用 */
+.problem-pre {
+  position: relative;
+}
+
+.problem-pre-copy {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  padding: 2px 8px;
+  font-size: 11px;
+  color: var(--text-dim);
+  background: rgba(0, 0, 0, 0.45);
+  border: 1px solid rgba(255, 255, 255, 0.15);
+  border-radius: 5px;
+  opacity: 0;
+  cursor: pointer;
+  transition: opacity 0.15s, background 0.15s;
+}
+
+.problem-pre:hover .problem-pre-copy {
+  opacity: 1;
+}
+
+.problem-pre-copy:hover {
+  background: rgba(0, 0, 0, 0.7);
+  color: var(--text);
+}
+
+.problem-inline-code {
+  background: rgba(255, 255, 255, 0.10);
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 0.92em;
+}
+
+/* 标题层级：题面里 h1/h2 很常见，默认样式太素 */
+.problem-content-root h1,
+.problem-content-root h2,
+.problem-content-root h3,
+.problem-content-root h4 {
+  font-weight: 700;
+  line-height: 1.35;
+  margin: 1.4em 0 0.6em;
+  color: #e8e8ea;
+}
+
+.problem-content-root h1 { font-size: 1.55em; border-bottom: 1px solid rgba(255,255,255,0.10); padding-bottom: 6px; }
+.problem-content-root h2 { font-size: 1.3em; }
+.problem-content-root h3 { font-size: 1.12em; }
+.problem-content-root h4 { font-size: 1em; }
+
+.problem-content-root > :first-child {
+  margin-top: 0;
+}
+
+.problem-content-root ul,
+.problem-content-root ol {
+  padding-left: 1.6em;
+  margin: 0.6em 0;
+}
+
+.problem-content-root li {
+  margin: 0.25em 0;
+}
+
+.problem-content-root blockquote {
+  margin: 0.8em 0;
+  padding: 2px 14px;
+  border-left: 3px solid var(--accent-blue);
+  background: rgba(255, 255, 255, 0.04);
+  color: #c8c8cc;
+}
+
+.problem-content-root hr {
+  border: none;
+  border-top: 1px solid rgba(255, 255, 255, 0.12);
+  margin: 1.6em 0;
+}
+
+.problem-content-root a {
+  color: #89ddff;
+  text-decoration: none;
+}
+
+.problem-content-root a:hover {
+  text-decoration: underline;
+}
+
+.problem-content-root img {
+  max-width: 100%;
+  border-radius: 6px;
+}
+
+.problem-content-root p {
+  margin: 0.6em 0;
+}
+
+.problem-translate-error {
+  margin: 8px 0;
+  padding: 8px 12px;
+  font-size: 12px;
+  color: #f87171;
+  background: rgba(248, 113, 113, 0.10);
+  border: 1px solid rgba(248, 113, 113, 0.30);
+  border-radius: 6px;
+  word-break: break-all;
 }

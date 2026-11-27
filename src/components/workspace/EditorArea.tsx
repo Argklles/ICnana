@@ -39,6 +39,16 @@ interface EditorAreaProps {
   indentSize: number;
   problemMeta: any; // 替换为 QuestionMeta | null
   problemMarkdown: string;
+  problemLoading?: boolean;
+  /** 导入外部 Markdown 当题面 */
+  onImportMarkdown?: (content: string) => void | Promise<void>;
+  /** 把题面里的样例对批量写进 cases.json */
+  onImportSamples?: (pairs: { input: string; output: string }[]) => void | Promise<void>;
+  /** AI 译文与翻译动作 */
+  translatedMarkdown?: string;
+  translateLang?: string;
+  translating?: boolean;
+  onTranslate?: (lang: string) => void | Promise<void>;
   testCases: any[]; // 替换为 TestCase[]
   setProblemMeta: (meta: any) => void;
   compileSettings: CompileSettings;
@@ -55,6 +65,13 @@ export default function EditorArea({
   indentSize,
   problemMeta,
   problemMarkdown,
+  problemLoading,
+  onImportMarkdown,
+  onImportSamples,
+  translatedMarkdown,
+  translateLang,
+  translating,
+  onTranslate,
   testCases,
   setProblemMeta,
   compileSettings,
@@ -347,7 +364,17 @@ export default function EditorArea({
             <div style={{ height: "100%", display: viewMode === "problem" ? "block" : "none" }}>
               {problemOpened && (
                 <Suspense fallback={<div style={{ padding: 24, color: "var(--text-dim)" }}>加载题面…</div>}>
-                  <ProblemTab markdown={problemMarkdown} />
+                  <ProblemTab
+                    markdown={problemMarkdown}
+                    loading={problemLoading}
+                    active={!!activeFile}
+                    onImportMarkdown={onImportMarkdown}
+                    onImportSamples={onImportSamples}
+                    translated={translatedMarkdown}
+                    translateLang={translateLang}
+                    translating={translating}
+                    onTranslate={onTranslate}
+                  />
                 </Suspense>
               )}
             </div>

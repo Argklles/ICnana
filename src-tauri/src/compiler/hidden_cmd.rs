@@ -193,6 +193,10 @@ mod tests {
 
     #[test]
     fn bundled_compiler_picks_up_resources_dir() {
+        // 这个用例会在仓库里临时造一个假 g++。别的用例若同时 resolve_compiler，
+        // 可能拿到这个路径，随后文件被删掉 → 编译时 ENOENT。用编译锁串起来。
+        let _guard = crate::compiler::cpp_gcc::test_compile_lock();
+
         let bin_dir = PathBuf::from("resources").join("toolchain").join("bin");
         let exe = bin_dir.join(compiler_exe_name());
 
@@ -227,10 +231,13 @@ mod tests {
             return;
         }
 
+        let previous = TOOLCHAIN_DIR.read().ok().and_then(|g| g.clone());
+
         init_toolchain_dir(root.clone());
         let found = bundled_compiler();
+
         // 还原全局状态，别影响别的用例
-        init_toolchain_dir(PathBuf::from("__none__"));
+        init_toolchain_dir(previous.unwrap_or_else(|| PathBuf::from("__none__")));
 
         let _ = std::fs::remove_dir_all(&base);
 

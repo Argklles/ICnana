@@ -57,6 +57,7 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
     codeTheme, codeShadow,
     tokenColors, terminalColors,
     concurrency, updateConcurrency,
+    aiConfig, updateAiConfig,
     presets,
   } = settings;
 
@@ -73,13 +74,15 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
   const [compiler, setCompiler] = useState<CompilerInfo | null>(null);
   const [probeFailed, setProbeFailed] = useState(false);
   const [dataDir, setDataDir] = useState<string>("");
+  const [aiProbe, setAiProbe] = useState<string>("");
 
-  type Section = "compile" | "appearance" | "storage" | "editor";
+  type Section = "compile" | "appearance" | "storage" | "editor" | "ai";
   const SECTIONS: { key: Section; label: string }[] = [
     { key: "compile", label: "编译环境" },
     { key: "appearance", label: "外观" },
     { key: "storage", label: "存储" },
     { key: "editor", label: "编辑器" },
+    { key: "ai", label: "AI" },
   ];
   const [section, setSection] = useState<Section>("compile");
 
@@ -286,6 +289,73 @@ export default function SettingsPanel({ settings }: SettingsPanelProps) {
             {dataDir || "读取中…"}
           </div>
           <div style={hintStyle}>题目、样例、收藏夹都在这里；换机器时备份这个目录即可。</div>
+        </div>)}
+
+        {/* ── AI ── */}
+        {section === "ai" && (<div>
+          <div style={hintStyle}>
+            用来自动翻译题面：走 OpenAI 兼容接口，默认填的是 DeepSeek。
+            API Key 只存在本机设置里，调用时随请求传给后端，不会写进仓库或题目文件。
+          </div>
+
+          <div style={{ ...rowStyle, alignItems: "flex-end" }}>
+            <div style={{ flex: 2 }}>
+              <label style={labelStyle}>Base URL</label>
+              <input
+                style={fieldStyle}
+                value={aiConfig.baseUrl}
+                placeholder="https://api.deepseek.com/v1"
+                onChange={(e) => updateAiConfig({ baseUrl: e.target.value })}
+              />
+            </div>
+            <div style={{ flex: 1 }}>
+              <label style={labelStyle}>模型</label>
+              <input
+                style={fieldStyle}
+                value={aiConfig.model}
+                placeholder="deepseek-chat"
+                onChange={(e) => updateAiConfig({ model: e.target.value })}
+              />
+            </div>
+          </div>
+
+          <div>
+            <label style={labelStyle}>API Key</label>
+            <input
+              style={fieldStyle}
+              type="password"
+              value={aiConfig.apiKey}
+              placeholder="sk-..."
+              onChange={(e) => updateAiConfig({ apiKey: e.target.value })}
+            />
+          </div>
+
+          <div style={{ display: "flex", gap: 10, alignItems: "center", marginTop: 4 }}>
+            <button
+              onClick={async () => {
+                setAiProbe("测试中…");
+                try {
+                  const reply = await invoke<string>("ai_ping", { config: aiConfig });
+                  setAiProbe(`连通成功：${reply.slice(0, 40)}`);
+                } catch (e) {
+                  setAiProbe(`失败：${String(e).slice(0, 160)}`);
+                }
+              }}
+              style={{
+                padding: "6px 14px", fontSize: 12, cursor: "pointer",
+                borderRadius: 6, border: "1px solid rgba(255,255,255,0.18)",
+                background: "rgba(255,255,255,0.08)", color: "#fff",
+              }}
+            >
+              测试连接
+            </button>
+            <span style={{ fontSize: 12, color: "#8b949e" }}>{aiProbe}</span>
+          </div>
+
+          <div style={hintStyle}>
+            换别家只改这两项：通义 <code>https://dashscope.aliyuncs.com/compatible-mode/v1</code>、
+            OpenAI <code>https://api.openai.com/v1</code>、本地 Ollama <code>http://127.0.0.1:11434/v1</code>。
+          </div>
         </div>)}
 
         {/* ── 编辑器 ── */}

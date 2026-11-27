@@ -352,6 +352,103 @@ pub async fn judge_interactive(
     }
 }
 
+/// 通讯题的第二份程序（peer.cpp）
+#[tauri::command]
+pub fn load_peer(filename: String) -> String {
+    let stem = stem_of(&filename);
+    fs::read_to_string(ic_fs::workspace_peer_cpp(&stem)).unwrap_or_default()
+}
+
+/// 把 peer.cpp 写进题目文件夹
+#[tauri::command]
+pub fn save_peer(filename: String, code: String) -> Result<(), String> {
+    let stem = stem_of(&filename);
+    ic_fs::ensure_workspace().map_err(|e| e.to_string())?;
+    fs::write(ic_fs::workspace_peer_cpp(&stem), code).map_err(|e| e.to_string())
+}
+
+/// 通讯题的 B 程序私有输入
+#[tauri::command]
+pub fn load_peer_input(filename: String) -> String {
+    let stem = stem_of(&filename);
+    fs::read_to_string(ic_fs::workspace_peer_input(&stem)).unwrap_or_default()
+}
+
+/// 通讯题：两份选手程序互相对跑。
+///
+/// 跟 `judge_interactive` 的区别是拓扑——那边是「选手 ↔ 交互器」，
+/// 这边是「A ↔ B」，判定看两边是否都正常退出 + 有没有死锁/超时。
+#[tauri::command]
+pub async fn judge_communication(
+    filename: String,
+    code_a: String,
+    code_b: String,
+    input_a: String,
+    input_b: String,
+    time_limit: u64,
+    settings: Option<CompileSettings>,
+) -> InteractiveResult {
+    let fail = |message: String| InteractiveResult {
+        status: "error".to_string(),
+        message,
+        transcript: String::new(),
+    };
+
+    if let Err(e) = ic_fs::ensure_workspace() {
+        return fail(format!("创建工作区失败: {e}"));
+    }
+    if code_b.trim().is_empty() {
+        return fail("还没写第二个程序（peer.cpp）".to_string());
+    }
+
+    let stem = stem_of(&filename);
+    let opts = CompileOptions::from_settings(settings);
+
+    let src_a = ic_fs::workspace_cpp(&stem);
+    let bin_a = ic_fs::workspace_bin(&stem);
+    let src_b = ic_fs::workspace_peer_cpp(&stem);
+    let bin_b = ic_fs::workspace_peer_bin(&stem);
+
+    if let Err(e) = fs::write(&src_a, &code_a) {
+        return fail(format!("写入 A 程序失败: {e}"));
+    }
+    if let Err(e) = fs::write(&src_b, &code_b) {
+        return fail(format!("写入 B 程序失败: {e}"));
+    }
+    if let Err(e) = fs::write(ic_fs::workspace_peer_input(&stem), &input_b) {
+        return fail(format!("写入 B 的输入失败: {e}"));
+    }
+
+    if let Err(e) = compile_code_with(&src_a, &bin_a, &opts) {
+        return fail(format!("程序 A 编译失败:\n{e}"));
+    }
+    if let Err(e) = compile_code_with(&src_b, &bin_b, &opts) {
+        return fail(format!("程序 B 编译失败:\n{e}"));
+    }
+
+    // 通讯题两边有来有回，宽限给足；停滞窗口比总时限短，便于尽早暴露死锁
+    let time_limit_ms = time_limit.max(1000) + 5000;
+    let outcome = crate::compiler::communication::run_communication(
+        &bin_a,
+        &bin_b,
+        &input_a,
+        &input_b,
+        crate::compiler::communication::CommOptions {
+            time_limit_ms,
+            stall_ms: time_limit.max(1000),
+        },
+    );
+
+    match outcome {
+        Ok(run) => InteractiveResult {
+            status: run.status,
+            message: format!("{}（耗时 {} ms）", run.message, run.elapsed_ms),
+            transcript: run.transcript,
+        },
+        Err(e) => fail(e),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

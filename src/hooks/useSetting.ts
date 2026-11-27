@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { CodeTheme, DEFAULT_APPEARANCE, DEFAULT_CONCURRENCY, DEFAULT_CODE_SHADOW, DEFAULT_CODE_THEME, DEFAULT_COMPILE_SETTINGS, DEFAULT_TAB_SHORTCUT, DEFAULT_TEMPLATE, DEFAULT_TERMINAL_COLORS, TAB_SHORTCUTS, TerminalColors } from "../config/constants"
-import { Appearance, CompileSettings, ThemePreset } from "../config/types"
+import { CodeTheme, DEFAULT_APPEARANCE, DEFAULT_CONCURRENCY, DEFAULT_AI_CONFIG, DEFAULT_CODE_SHADOW, DEFAULT_CODE_THEME, DEFAULT_COMPILE_SETTINGS, DEFAULT_TAB_SHORTCUT, DEFAULT_TEMPLATE, DEFAULT_TERMINAL_COLORS, TAB_SHORTCUTS, TerminalColors } from "../config/constants"
+import { AiConfig, Appearance, CompileSettings, ThemePreset } from "../config/types"
 import type { TabShortcut } from "../config/constants"
 
 // 把模板同步给后端：拉取题面时后端要用它拼「题目信息 + 代码模板」写入 main.cpp
@@ -55,6 +55,7 @@ export function useSetting() {
     const [codeShadow, setCodeShadow] = useState<number>(DEFAULT_CODE_SHADOW);
     const [tokenColors, setTokenColors] = useState<Record<string, string>>({});
     const [concurrency, setConcurrency] = useState<number>(DEFAULT_CONCURRENCY);
+    const [aiConfig, setAiConfig] = useState<AiConfig>(DEFAULT_AI_CONFIG);
     const [presets, setPresets] = useState<ThemePreset[]>([]);
     const [terminalColors, setTerminalColors] = useState<TerminalColors>(DEFAULT_TERMINAL_COLORS);
     const [editingShortcut, setEditingShortcut] = useState<TabShortcut>(DEFAULT_TAB_SHORTCUT);
@@ -101,6 +102,11 @@ export function useSetting() {
             } catch { /* 坏数据就用默认 */ }
         }
 
+
+        try {
+          const savedAi = localStorage.getItem("icnana_ai_config");
+          if (savedAi) setAiConfig({ ...DEFAULT_AI_CONFIG, ...JSON.parse(savedAi) });
+        } catch { /* 存档坏了就用默认 */ }
 
         const savedConcurrency = Number(localStorage.getItem("icnana_concurrency"));
         if (Number.isFinite(savedConcurrency) && savedConcurrency > 0) setConcurrency(savedConcurrency);
@@ -221,6 +227,13 @@ export function useSetting() {
         const next = { ...terminalColors, [key]: color };
         setTerminalColors(next);
         localStorage.setItem("icnana_terminal_colors", JSON.stringify(next));
+    };
+
+    /** AI 通道配置：改了立即落盘（key 只存本地） */
+    const updateAiConfig = (patch: Partial<AiConfig>) => {
+        const next = { ...aiConfig, ...patch };
+        setAiConfig(next);
+        localStorage.setItem("icnana_ai_config", JSON.stringify(next));
     };
 
     /** 并行用例数：改了立即生效并落盘 */
@@ -352,6 +365,7 @@ let currentBgObjectUrl: string | null = null;
         codeShadow, updateCodeShadow,
         tokenColors, updateTokenColor,
         concurrency, updateConcurrency,
+        aiConfig, updateAiConfig,
         presets, savePreset, deletePreset, applyPreset,
         terminalColors, updateTerminalColor,
         editingTemplate, setEditingTemplate,

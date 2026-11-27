@@ -104,3 +104,15 @@ export const DEFAULT_FAVORITES: Favorite[] = [
   { name: "洛谷", url: "https://www.luogu.com.cn/problem/list" },
   { name: "AtCoder", url: "https://atcoder.jp/contests/" }
 ];
+/** 默认走 DeepSeek（OpenAI 兼容）。换别家只改 baseUrl / model 即可 */
+export const DEFAULT_AI_CONFIG = {
+  baseUrl: "https://api.deepseek.com/v1",
+  model: "deepseek-chat",
+  apiKey: "",
+};
+
+/** 可翻译的目标语言 */
+export const TRANSLATE_LANGS = [
+  { key: "简体中文", label: "中文" },
+  { key: "English", label: "English" },
+] as const;

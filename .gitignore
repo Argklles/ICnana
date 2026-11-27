@@ -44,3 +44,11 @@ src-tauri/.oj_cookies_data/
 
 # Monaco 本地运行时（由 scripts/prepare-monaco.mjs 生成）
 public/monaco/
+
+# AI Key 只存在本机 localStorage，绝不进仓库；下面几条是防手滑的
+.env
+.env.*
+!.env.example
+*.local
+ai_config.json
+.secrets/

@@ -118,6 +118,20 @@ pub fn workspace_interactor_bin(strm: &str) -> PathBuf {
 }
 
 /// 交互题自测用的临时测试数据文件（作为交互器的 argv[1]）
+/// 通讯题：第二份选手程序（A 是 main.cpp，B 是 peer.cpp）
+pub fn workspace_peer_cpp(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("peer.cpp")
+}
+
+pub fn workspace_peer_bin(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("peer.bin")
+}
+
+/// 通讯题里 B 程序的私有输入（A 用样例）
+pub fn workspace_peer_input(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("peer.in")
+}
+
 pub fn workspace_interactive_input(strm: &str) -> PathBuf {
     workspace_dir().join(strm).join("interactive.in")
 }
@@ -176,4 +190,30 @@ pub fn load_question_markdown(filename: String) -> Result<String, String> {
     std::fs::read_to_string(path)
         .map_err(|e| format!("读取 Markdown 失败喵: {}", e))
 }
+/// 把题面 Markdown 写进 `<题目>/question.md`（导入外部 md 时用）
+#[tauri::command]
+pub fn save_question_markdown(filename: String, content: String) -> Result<(), String> {
+    let dir = workspace_dir().join(&filename);
+    std::fs::create_dir_all(&dir).map_err(|e| format!("创建题目目录失败: {e}"))?;
+    std::fs::write(dir.join("question.md"), content)
+        .map_err(|e| format!("写入题面失败: {e}"))
+}
 //计算mark文件路径
+#[cfg(test)]
+mod markdown_tests {
+    use super::*;
+
+    /// 导入 md：写进去要能原样读回来（含中文和公式）
+    #[test]
+    fn save_and_load_question_markdown_roundtrip() {
+        let stem = "icnana-md-import";
+        let content = "# 标题\n\n行内公式 $a+b$，中文也没问题。\n";
+
+        save_question_markdown(stem.to_string(), content.to_string()).unwrap();
+        let loaded = load_question_markdown(stem.to_string()).unwrap();
+
+        assert_eq!(loaded, content, "写入和读回的内容要一致");
+
+        let _ = std::fs::remove_dir_all(workspace_dir().join(stem));
+    }
+}

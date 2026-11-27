@@ -35,7 +35,10 @@ export default function InteractorTab({
   type InteractiveResult = { status: string; message: string; transcript: string };
   const [interactorCode, setInteractorCode] = useState<string>("");
   // 没有交互器的题（Codeforces 一类）用「手动对答」：程序跑起来，用户手敲输入
-  const [interactiveMode, setInteractiveMode] = useState<"interactor" | "manual">("interactor");
+  const [interactiveMode, setInteractiveMode] = useState<"interactor" | "manual" | "peer">("interactor");
+  const [peerCode, setPeerCode] = useState<string>("");
+  const [peerInput, setPeerInput] = useState<string>("");
+  const [peerInputA, setPeerInputA] = useState<string>("");
   const [manualSession, setManualSession] = useState<string | null>(null);
   const manualSessionRef = useRef<string | null>(null);   // 过滤串台事件用
   const manualStartingRef = useRef(false);                // 同步占位，防止连点两下发两个进程
@@ -113,8 +116,45 @@ export default function InteractorTab({
         setInteractiveMode(text.trim() ? "interactor" : "manual");
       })
       .catch(() => { if (alive) { setInteractorCode(""); setInteractiveMode("manual"); } });
+    invoke<string>("load_peer", { filename: activeFile })
+      .then(text => { if (alive) setPeerCode(text); })
+      .catch(() => { if (alive) setPeerCode(""); });
+    invoke<string>("load_peer_input", { filename: activeFile })
+      .then(text => { if (alive) setPeerInput(text); })
+      .catch(() => { if (alive) setPeerInput(""); });
+
     return () => { alive = false; };
   }, [activeFile]);
+
+  // 通讯题：两份选手程序互相对跑（自己 <-> 自己另写的一份）
+  const handleRunCommunication = async () => {
+    if (!activeFile) return;
+    if (!peerCode.trim()) {
+      alert("通讯题要两份程序：当前这份是 A，先在下面写 B（peer.cpp）");
+      return;
+    }
+
+    setRunningInteractive(true);
+    setInteractiveResult(null);
+    try {
+      await invoke("save_peer", { filename: activeFile, code: peerCode });
+      const inputA = peerInputA || (testCases.find((c: any) => c.input && c.input.trim())?.input ?? "");
+      const res = await invoke<InteractiveResult>("judge_communication", {
+        filename: activeFile,
+        codeA: code,
+        codeB: peerCode,
+        inputA,
+        inputB: peerInput,
+        timeLimit: problemMeta?.timeLimit ?? 2000,
+        settings: compileSettings,
+      });
+      setInteractiveResult(res);
+    } catch (e: any) {
+      setInteractiveResult({ status: "error", message: String(e), transcript: "" });
+    } finally {
+      setRunningInteractive(false);
+    }
+  };
 
   // 交互题自测：编译选手 + 交互器，把两者的 stdin/stdout 对接起来跑一次
   const handleRunInteractive = async () => {
@@ -212,12 +252,14 @@ export default function InteractorTab({
               <div style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '10px', padding: '6px 12px', borderBottom: '1px solid var(--border)', background: 'transparent', flexShrink: 0 }}>
                   <button
-                    onClick={handleRunInteractive}
+                    onClick={() => (interactiveMode === "peer" ? handleRunCommunication() : handleRunInteractive())}
                     disabled={runningInteractive}
                     className="ghost-btn"
                     style={{ color: "var(--accent-blue)", borderColor: "rgba(110,168,254,0.45)", fontWeight: 700, opacity: runningInteractive ? 0.6 : 1, cursor: runningInteractive ? "wait" : "pointer" }}
                   >
-                    {runningInteractive ? "交互中..." : "▶ 运行交互自测"}
+                    {runningInteractive
+                      ? interactiveMode === "peer" ? "对跑中..." : "交互中..."
+                      : interactiveMode === "peer" ? "▶ 运行双程序" : "▶ 运行交互自测"}
                   </button>
                   <button
                     onClick={saveInteractor}
@@ -232,9 +274,16 @@ export default function InteractorTab({
                     <button onClick={() => setInteractiveMode("manual")} style={{ background: interactiveMode === "manual" ? "rgba(255,255,255,0.18)" : "transparent", color: interactiveMode === "manual" ? "#fff" : "rgba(255,255,255,0.6)", border: "none", borderRadius: "6px", padding: "3px 10px", fontSize: "11px", fontWeight: interactiveMode === "manual" ? 700 : 500, cursor: "pointer" }}>
                       手动对答
                     </button>
+                    <button onClick={() => setInteractiveMode("peer")} style={{ background: interactiveMode === "peer" ? "rgba(255,255,255,0.18)" : "transparent", color: interactiveMode === "peer" ? "#fff" : "rgba(255,255,255,0.6)", border: "none", borderRadius: "6px", padding: "3px 10px", fontSize: "11px", fontWeight: interactiveMode === "peer" ? 700 : 500, cursor: "pointer" }}>
+                      双程序对跑
+                    </button>
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--text-faint)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
-                    {interactiveMode === "interactor" ? "支持 testlib 与普通交互器；测试数据作为 argv[1]" : "没给交互器时，自己手敲输入扮演交互器"}
+                    {interactiveMode === "interactor"
+                      ? "支持 testlib 与普通交互器；测试数据作为 argv[1]"
+                      : interactiveMode === "manual"
+                      ? "没给交互器时，自己手敲输入扮演交互器"
+                      : "通讯题：左边这份是 A，下面写 B，两边互相收发数据"}
                   </span>
                   {interactiveResult && (
                     <span style={{ marginLeft: "auto", fontSize: "12px", fontWeight: 700, color: statusColor(interactiveResult.status), flexShrink: 0 }}>
@@ -276,6 +325,67 @@ export default function InteractorTab({
                     <pre style={{ margin: 0, fontSize: "11px", lineHeight: 1.5, color: "#9aa4b2", whiteSpace: "pre-wrap" }}>
                       {interactiveResult.transcript || "(没有记录到交互流水)"}
                     </pre>
+                  </div>
+                )}
+
+                {interactiveMode === "peer" && (
+                  <div style={{ flex: 1, minHeight: 0, display: "flex", flexDirection: "column" }}>
+                    <div style={{ flex: interactiveResult ? "0 0 45%" : 1, minHeight: 0 }}>
+                      <Editor
+                        height="100%"
+                        path="peer.cpp"
+                        defaultLanguage="cpp"
+                        theme={editorTheme}
+                        value={peerCode}
+                        onChange={(v) => setPeerCode(v || "")}
+                        options={{
+                          fontSize: 14,
+                          minimap: { enabled: false },
+                          automaticLayout: true,
+                          tabSize: indentSize,
+                          insertSpaces: true,
+                          padding: { top: 10 },
+                          cursorBlinking: "smooth",
+                          cursorSmoothCaretAnimation: "on",
+                          cursorWidth: 2,
+                          smoothScrolling: true,
+                          mouseWheelScrollSensitivity: 1.2,
+                          scrollbar: { vertical: "visible" },
+                        }}
+                      />
+                    </div>
+
+                    <div style={{ display: "flex", gap: 8, padding: "8px 10px", borderTop: "1px solid var(--border)", flexShrink: 0 }}>
+                      <label style={{ flex: 1, fontSize: 11, color: "var(--text-dim)" }}>
+                        A 的输入（留空用第一个样例）
+                        <textarea
+                          value={peerInputA}
+                          onChange={(e) => setPeerInputA(e.target.value)}
+                          placeholder="默认取样例 #1 的输入"
+                          style={{ width: "100%", height: 54, marginTop: 4, background: "var(--bg-input)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, fontSize: 11, padding: 4, resize: "vertical" }}
+                        />
+                      </label>
+                      <label style={{ flex: 1, fontSize: 11, color: "var(--text-dim)" }}>
+                        B 的输入
+                        <textarea
+                          value={peerInput}
+                          onChange={(e) => setPeerInput(e.target.value)}
+                          placeholder="只发给 B 的数据"
+                          style={{ width: "100%", height: 54, marginTop: 4, background: "var(--bg-input)", color: "var(--text)", border: "1px solid var(--border)", borderRadius: 4, fontSize: 11, padding: 4, resize: "vertical" }}
+                        />
+                      </label>
+                    </div>
+
+                    {interactiveResult && (
+                      <div style={{ flex: 1, minHeight: 0, overflowY: "auto", borderTop: "1px solid var(--border)", background: "rgba(0,0,0,0.35)", padding: "8px 12px" }}>
+                        <div style={{ color: statusColor(interactiveResult.status), fontSize: 12, marginBottom: 6, whiteSpace: "pre-wrap", fontWeight: 600 }}>
+                          {interactiveResult.status.toUpperCase()} · {interactiveResult.message}
+                        </div>
+                        <pre style={{ margin: 0, fontSize: 11, lineHeight: 1.5, color: "#9aa4b2", whiteSpace: "pre-wrap" }}>
+                          {interactiveResult.transcript || "(两边没有数据往来)"}
+                        </pre>
+                      </div>
+                    )}
                   </div>
                 )}
 

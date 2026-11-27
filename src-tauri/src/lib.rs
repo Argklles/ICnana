@@ -172,7 +172,11 @@ pub fn run() {
             command::read_and_judge::judge_all,
             command::read_and_judge::check_syntax,
             command::read_and_judge::judge_interactive,
+            command::read_and_judge::judge_communication,
             command::read_and_judge::load_interactor,
+            command::read_and_judge::load_peer,
+            command::read_and_judge::save_peer,
+            command::read_and_judge::load_peer_input,
             command::read_and_judge::save_interactor,
             command::manual_interaction::start_manual_interaction,
             command::manual_interaction::send_interaction_input,
@@ -202,6 +206,10 @@ pub fn run() {
             oj::get_cc::get_problem_meta,
 
             utils::ic_fs::load_question_markdown,
+            utils::ic_fs::save_question_markdown,
+
+            command::ai::ai_translate_markdown,
+            command::ai::ai_ping,
         ])
         .run(tauri::generate_context!())
         .expect("运行失败喵");

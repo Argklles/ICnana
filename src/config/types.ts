@@ -125,3 +125,10 @@ export interface ThemePreset {
   builtin?: boolean;
   appearance: Appearance;
 }
+
+/** AI 通道配置（设置 → AI）。key 只存 localStorage，调用时传给后端 */
+export interface AiConfig {
+  baseUrl: string;
+  model: string;
+  apiKey: string;
+}

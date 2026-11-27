@@ -142,6 +142,15 @@ export default function App() {
             activeFile={workspace.activeFile} code={workspace.code} setCode={workspace.setCode}
             indentSize={setting.indentSize} problemMeta={workspace.problemMeta}
             problemMarkdown={workspace.problemMarkdown} testCases={workspace.testCases}
+            problemLoading={workspace.problemLoading}
+            onImportMarkdown={workspace.importProblemMarkdown}
+            onImportSamples={workspace.importSamples}
+            translatedMarkdown={workspace.translatedMarkdown}
+            translateLang={workspace.translateLang}
+            translating={workspace.translating}
+            onTranslate={async (lang) => {
+              await workspace.translateProblem(lang, setting.aiConfig);
+            }}
             setProblemMeta={workspace.setProblemMeta}
             compileSettings={setting.compileSettings}
             tabShortcut={setting.tabShortcut}

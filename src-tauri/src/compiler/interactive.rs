@@ -35,7 +35,7 @@ pub struct InteractiveOutcome {
 }
 
 /// 记录的双向流水上限，防止死循环刷屏把内存吃满
-const MAX_TRANSCRIPT: usize = 24_000;
+pub(crate) const MAX_TRANSCRIPT: usize = 24_000;
 
 fn outcome(status: &str, message: String, transcript: &Arc<Mutex<String>>) -> InteractiveOutcome {
     let text = transcript.lock().map(|t| t.clone()).unwrap_or_default();
@@ -46,7 +46,7 @@ fn outcome(status: &str, message: String, transcript: &Arc<Mutex<String>>) -> In
     }
 }
 
-fn append(transcript: &Arc<Mutex<String>>, tag: &str, chunk: &[u8]) {
+pub(crate) fn append(transcript: &Arc<Mutex<String>>, tag: &str, chunk: &[u8]) {
     let Ok(mut guard) = transcript.lock() else { return };
     if guard.len() >= MAX_TRANSCRIPT {
         return;
@@ -63,7 +63,7 @@ fn append(transcript: &Arc<Mutex<String>>, tag: &str, chunk: &[u8]) {
     }
 }
 
-fn write_to_solution(writer: &Arc<Mutex<ChildStdin>>, chunk: &[u8]) -> bool {
+pub(crate) fn write_to_solution(writer: &Arc<Mutex<ChildStdin>>, chunk: &[u8]) -> bool {
     let Ok(mut stdin) = writer.lock() else { return false };
     if stdin.write_all(chunk).is_err() {
         return false;
@@ -73,7 +73,7 @@ fn write_to_solution(writer: &Arc<Mutex<ChildStdin>>, chunk: &[u8]) -> bool {
 }
 
 /// 把交互器的 stdout 搬运到选手的 stdin
-fn pump_stdout(
+pub(crate) fn pump_stdout(
     mut from: ChildStdout,
     writer: Arc<Mutex<ChildStdin>>,
     transcript: Arc<Mutex<String>>,
@@ -121,7 +121,7 @@ fn pump_solution_output(
     })
 }
 
-fn drain<R: Read + Send + 'static>(
+pub(crate) fn drain<R: Read + Send + 'static>(
     mut from: R,
     sink: Arc<Mutex<String>>,
     tag: &'static str,

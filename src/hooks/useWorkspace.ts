@@ -1,6 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { useState , useRef , useEffect} from "react";
-import { TestCase , QuestionMeta, WorkspaceFile, Collection, CompileSettings } from "../config/types"
+import { TestCase , QuestionMeta, WorkspaceFile, Collection, CompileSettings, AiConfig } from "../config/types"
 import { FAVORITES_ID } from "../config/constants"
 
 export function useWorkspace() {
@@ -10,7 +10,13 @@ export function useWorkspace() {
     const [code, setCode] = useState<string>("");
     const [testCases, setTestCases] = useState<TestCase[]>([{input: "", output: "", actual: "", status: "pending"}]);
     const [problemMeta, setProblemMeta] = useState<QuestionMeta|null>(null);
-    const [problemMarkdown, setproblemMarkdown] = useState<string>(""); 
+    const [problemMarkdown, setproblemMarkdown] = useState<string>("");
+    /** 题面正在从磁盘读（用于区分「加载中」和「确实没有题面」） */
+    const [problemLoading, setProblemLoading] = useState(false);
+    useEffect(() => { problemMarkdownRef.current = problemMarkdown; }, [problemMarkdown]);
+    const [translatedMarkdown, setTranslatedMarkdown] = useState<string>("");
+    const [translateLang, setTranslateLang] = useState<string>("");
+    const [translating, setTranslating] = useState(false);
     const [collections, setCollections] = useState<Collection[]>([]);
 
     const activeFileRef = useRef(activeFile);
@@ -18,6 +24,8 @@ export function useWorkspace() {
     const testCasesRef = useRef(testCases);
 
     useEffect(() => { activeFileRef.current = activeFile; }, [activeFile]);
+
+    const problemMarkdownRef = useRef<string>("");
     useEffect(() => { codeRef.current = code; }, [code]);
     useEffect(() => { testCasesRef.current = testCases}, [testCases]);
 
@@ -138,17 +146,67 @@ export function useWorkspace() {
         }
 
         try {
-        // 呼叫后端读取刚才你写的那个 question.html
+        setProblemLoading(true);
         const html = await invoke<string>("load_question_markdown", { filename });
-        setproblemMarkdown(html); 
+        setproblemMarkdown(html);
         } catch (e) {
         console.error("加载题面失败:", e);
         setproblemMarkdown("");
+        } finally {
+        setProblemLoading(false);
         }
 
         // 4. 更新 UI 状态
         setActiveFile(filename);
+        setTranslatedMarkdown("");
+        setTranslateLang("");
         localStorage.setItem("icnana_active_file", filename);
+    };
+
+    /** 把题面里抽出来的样例对批量写进 cases.json（覆盖现有样例） */
+    const importSamples = async (pairs: { input: string; output: string }[]) => {
+        const stem = activeFileRef.current;
+        if (!stem || pairs.length === 0) return;
+
+        const next: TestCase[] = pairs.map(({ input, output }) => ({
+            input,
+            output,
+            actual: "",
+            status: "pending" as const,
+        }));
+
+        setTestCases(next);
+        await invoke("save_test_cases", { filename: stem, cases: next });
+    };
+
+    /** 调 AI 翻译当前题面；结果缓存进 translatedMarkdown，供界面切换显示 */
+    const translateProblem = async (lang: string, config: AiConfig) => {
+        const stem = activeFileRef.current;
+        if (!stem) return;
+        const source = problemMarkdownRef.current;
+        if (!source.trim()) throw new Error("这道题还没有题面可翻");
+
+        setTranslating(true);
+        try {
+            const translated = await invoke<string>("ai_translate_markdown", {
+                markdown: source,
+                targetLanguage: lang,
+                config,
+            });
+            setTranslatedMarkdown(translated);
+            setTranslateLang(lang);
+            return translated;
+        } finally {
+            setTranslating(false);
+        }
+    };
+
+    /** 导入一份外部 Markdown 当作题面：写到 <题目>/question.md 并立即刷新 */
+    const importProblemMarkdown = async (content: string) => {
+        const stem = activeFileRef.current;
+        if (!stem) return;
+        await invoke("save_question_markdown", { filename: stem, content });
+        setproblemMarkdown(content);
     };
 
     // ── 运行全部样例（由右侧「测试用例」面板的按钮触发）─────────
@@ -243,7 +301,12 @@ export function useWorkspace() {
         code, setCode,
         testCases, setTestCases,
         problemMeta, setProblemMeta,
-        problemMarkdown, setproblemMarkdown, 
+        problemMarkdown, setproblemMarkdown,
+        problemLoading,
+        importProblemMarkdown,
+        importSamples,
+        translateProblem,
+        translatedMarkdown, translateLang, translating,
         collections, setCollections,
         //方法
         runAll,

@@ -214,6 +214,12 @@ pub fn run() {
             command::ai::load_translation,
             command::ai::ai_ping,
             command::reparse::reparse_problem,
+            command::gen::load_gen,
+            command::gen::save_gen,
+            command::gen::generate_test_data,
+            command::gen::open_problem_folder,
+            command::gen::export_gen_code,
+            command::gen::preview_generate,
             command::ai::set_ai_config,
         ])
         .run(tauri::generate_context!())

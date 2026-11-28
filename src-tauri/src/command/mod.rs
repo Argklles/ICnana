@@ -1,4 +1,5 @@
 pub mod ai;
+pub mod gen;
 pub mod read_and_judge;
 pub mod reparse;
 pub mod workspace;

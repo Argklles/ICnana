@@ -33,6 +33,17 @@ pub fn compile_code_with_includes(
     opts: &CompileOptions,
     includes: &[PathBuf],
 ) -> Result<(), String> {
+    compile_code_with_flags(src, bin, opts, includes, &[])
+}
+
+/// 同上，但还能追加自定义编译/链接参数（测试点生成那一套要加大栈）
+pub fn compile_code_with_flags(
+    src: &Path,
+    bin: &Path,
+    opts: &CompileOptions,
+    includes: &[PathBuf],
+    extra_flags: &[String],
+) -> Result<(), String> {
     let mut cmd = create_compiler_command();
     for flag in opts.compile_args() {
         cmd.arg(flag);
@@ -40,6 +51,9 @@ pub fn compile_code_with_includes(
     for dir in includes {
         // 中文目录：编译器读到的是短名，能正常打开
         cmd.arg("-I").arg(short_path(dir));
+    }
+    for flag in extra_flags {
+        cmd.arg(flag);
     }
 
     let output = cmd
@@ -77,7 +91,7 @@ pub(crate) fn test_compile_lock() -> std::sync::MutexGuard<'static, ()> {
 /// Windows 上实测：紧接着编译启动 exe 偶尔失败（ERROR_SHARING_VIOLATION=32、
 /// ERROR_VIRUS_INFECTED=225），隔一会儿再跑就好了。判定逻辑没问题，
 /// 只是拿不到进程句柄——重试两次即可，不重试就会莫名其妙报「启动失败」。
-fn spawn_with_retry(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
+pub(crate) fn spawn_with_retry(cmd: &mut std::process::Command) -> std::io::Result<std::process::Child> {
     // 杀软扫描刚生成的 exe 可能要几百毫秒，退避累积约 1 秒足够
     const DELAYS: [u64; 4] = [80, 160, 320, 480];
 
@@ -122,8 +136,19 @@ pub fn run_binary(
     time_limit_ms: u64,
     memory_limit_mb: u64,
 ) -> Result<(RunOutput, u64, Option<u64>), String> {
+    run_binary_args(bin, input, &[], time_limit_ms, memory_limit_mb)
+}
+
+/// 同上，但能传命令行参数（测试点生成器要收 seed 和范围参数）
+pub fn run_binary_args(
+    bin: &Path,
+    input: &str,
+    args: &[String],
+    time_limit_ms: u64,
+    memory_limit_mb: u64,
+) -> Result<(RunOutput, u64, Option<u64>), String> {
     let mut command = create_hidden_command_path(bin);
-    command.stdin(Stdio::piped()).stdout(Stdio::piped());
+    command.args(args).stdin(Stdio::piped()).stdout(Stdio::piped());
 
     let mut child = spawn_with_retry(&mut command)
         // 把真实的 OS 错误带出来：Windows 上常见的是杀毒拦截(225)、

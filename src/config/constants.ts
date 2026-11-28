@@ -118,3 +118,63 @@ export const TRANSLATE_LANGS = [
   { key: "简体中文", label: "中文" },
   { key: "English", label: "English" },
 ] as const;
+
+/** 生成器骨架（testlib 写法）：规模自己定，需要外部调就用附加参数 */
+export const DEFAULT_GEN_CODE = `#include "testlib.h"
+
+int main(int argc, char* argv[]) {
+    registerGen(argc, argv, 1);
+
+    // 规模自己定；想从「范围表」的附加参数里调，就用 opt<int>("n", 默认值)
+    int nmax = opt<int>("nmax", 100);
+    int n = rnd.next(1, nmax);
+
+    println(n);
+    for (int i = 0; i < n; ++i)
+        println(rnd.next(1, (int)1e9));
+
+    return 0;
+}
+`;
+
+/** 校验器骨架：不合法就 fail，合法读完要 readEof() */
+export const DEFAULT_VALIDATOR_CODE = `#include "testlib.h"
+
+int main(int argc, char* argv[]) {
+    registerValidation(argc, argv);
+
+    // 按题目的输入格式校验，范围写死题目给出的上下界
+    int n = inf.readInt(1, 100000, "n");
+    inf.readEoln();
+    for (int i = 0; i < n; ++i) {
+        inf.readInt(1, 1000000000, "a_i");
+        if (i + 1 < n) inf.readSpace(); else inf.readEoln();
+    }
+    inf.readEof();
+
+    return 0;
+}
+`;
+
+/** 标程骨架：普通程序，读输入算答案 */
+export const DEFAULT_STD_CODE = `#include <bits/stdc++.h>
+using namespace std;
+
+int main() {
+    ios::sync_with_stdio(false);
+    cin.tie(nullptr);
+
+    int n;
+    cin >> n;
+    // 按题意算答案
+    cout << n << '\n';
+
+    return 0;
+}
+`;
+
+/** 表单模式的默认输入结构：一个 n，然后 n 个整数 */
+export const DEFAULT_GEN_FIELDS = [
+  { kind: "int" as const, name: "n", countFrom: "", min: 1, max: 100, layout: "line" as const, shape: "random", charset: "lower", base: 1, intBound: "custom" as const },
+  { kind: "ints" as const, name: "", countFrom: "n", min: 1, max: 1_000_000_000, layout: "line" as const, shape: "random", charset: "lower", base: 1, intBound: "custom" as const },
+];

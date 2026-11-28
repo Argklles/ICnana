@@ -4,6 +4,8 @@ import type { Monaco } from "@monaco-editor/react";
 import 'katex/dist/katex.min.css';
 import { invoke } from "@tauri-apps/api/core";
 import { CompileSettings, QuestionMeta, TestCase } from "../../config/types";
+import type { GenController } from "../../hooks/useGen";
+import GenTab from "./GenTab";
 import { CodeTheme } from "../../config/constants";
 import { COMMON_COLORS, THEME_RULES } from "../../config/codeThemes";
 import { lazy, Suspense } from "react";
@@ -52,6 +54,10 @@ interface EditorAreaProps {
   onTranslate?: (lang: string, force?: boolean) => void | Promise<void>;
   onSelectLang?: (lang: string) => void;
   onReparse?: () => void | Promise<void>;
+  /** 测试点生成（左栏三份代码编辑器由它供数据） */
+  gen: GenController;
+  /** 当前中间标签变化时通知外层（右栏据此切换「用例 / 测试点范围」） */
+  onViewModeChange?: (mode: string) => void;
   testCases: TestCase[];
   setProblemMeta: (meta: QuestionMeta | null) => void;
   compileSettings: CompileSettings;
@@ -77,6 +83,8 @@ export default function EditorArea({
   onTranslate,
   onSelectLang,
   onReparse,
+  gen,
+  onViewModeChange,
   testCases,
   setProblemMeta,
   compileSettings,
@@ -87,7 +95,7 @@ export default function EditorArea({
 }: EditorAreaProps) {
   
   // 1️⃣ 纯内部 UI 状态：当前是看代码还是看题目
-  type ViewMode = "code" | "problem" | "interactive";
+  type ViewMode = "code" | "problem" | "interactive" | "gen";
   const [viewMode, setViewMode] = useState<ViewMode>("code");
 
   // 懒加载的面板：第一次切过去才下载 chunk，之后保持挂载（display:none）
@@ -105,7 +113,7 @@ export default function EditorArea({
   useEffect(() => {
     if (tabShortcut === "off") return;
 
-    const order: ViewMode[] = ["code", "problem", "interactive"];
+    const order: ViewMode[] = ["code", "problem", "interactive", "gen"];
 
     const handler = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -123,7 +131,7 @@ export default function EditorArea({
         if (e.key === "ArrowRight") go(order[(order.indexOf(viewMode) + 1) % order.length]);
         if (e.key === "ArrowLeft") go(order[(order.indexOf(viewMode) + order.length - 1) % order.length]);
       } else if (tabShortcut === "alt-number" && e.altKey && !e.ctrlKey && !e.metaKey) {
-        const idx = ["1", "2", "3"].indexOf(e.key);
+        const idx = ["1", "2", "3", "4"].indexOf(e.key);
         if (idx >= 0) go(order[idx]);
       } else if (tabShortcut === "ctrl-tab" && e.ctrlKey && e.key === "Tab") {
         go(order[(order.indexOf(viewMode) + (e.shiftKey ? order.length - 1 : 1)) % order.length]);
@@ -146,6 +154,11 @@ export default function EditorArea({
     defineEditorTheme(monaco, tokenColorsRef.current);
     monaco.editor.setTheme(`icnana-${codeTheme}`);
   }, [monaco, codeTheme, tokenColors, activeFile]);
+
+  // 右栏内容跟着中间标签走（用例 ⇄ 测试点范围）
+  useEffect(() => {
+    onViewModeChange?.(viewMode);
+  }, [viewMode, onViewModeChange]);
 
   // 切到交互/通信题时自动落在交互器标签页
   useEffect(() => {
@@ -316,6 +329,23 @@ export default function EditorArea({
           <button className={`editor-tab${viewMode === "interactive" ? " active" : ""}`} onClick={() => setViewMode("interactive")}>
             交互器
           </button>
+          <button
+            className={`editor-tab${viewMode === "gen" ? " active" : ""}`}
+            onClick={() => setViewMode("gen")}
+            disabled={currentType === "interactive" || currentType === "communication"}
+            title={
+              currentType === "interactive" || currentType === "communication"
+                ? "交互题 / 通讯题有判题器，测试点不归这里管"
+                : "批量造测试点，打包成 data.zip"
+            }
+            style={
+              currentType === "interactive" || currentType === "communication"
+                ? { opacity: 0.45, cursor: "not-allowed" }
+                : undefined
+            }
+          >
+            测试点生成
+          </button>
 
           {problemMeta && (
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, paddingRight: 4 }}>
@@ -392,6 +422,14 @@ export default function EditorArea({
                   />
                 </Suspense>
               )}
+            </div>
+            <div style={{ height: "100%", display: viewMode === "gen" ? "flex" : "none", flexDirection: "column", minHeight: 0 }}>
+              <GenTab
+                gen={gen}
+                editorTheme={`icnana-${codeTheme}`}
+                indentSize={indentSize}
+                active={!!activeFile}
+              />
             </div>
             <div style={{ height: "100%", display: viewMode === "interactive" ? "flex" : "none", flexDirection: "column", minHeight: 0 }}>
               {interactiveOpened && (

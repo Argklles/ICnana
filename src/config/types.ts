@@ -134,3 +134,66 @@ export interface AiConfig {
   /** 拉题时用 AI 把原始页面转成 Markdown；关掉就走内置解析器 */
   parseStatements: boolean;
 }
+
+/** 逐点参数规则：第 from~to 个测试点用这串参数 */
+export interface GenRule {
+  from: number;
+  to: number;
+  /** 表单模式按 `名字=值` 解析；代码模式原样进 argv */
+  args: string;
+}
+
+/** 输入结构里的一段（表单模式） */
+export type GenFieldKind = "int" | "ints" | "perm" | "tree" | "string";
+
+export interface GenField {
+  kind: GenFieldKind;
+  /** 单个整数时的变量名（其它字段用它当数量） */
+  name: string;
+  /** 数量或上界的表达式（变量、n/2、min(n,m)…）；空表示没设置 */
+  countFrom: string;
+  min: number;
+  max: number;
+  /** line = 一行 n 个；each = 每行一个 */
+  layout: "line" | "each";
+  /** random / chain / star */
+  shape: string;
+  /** lower / upper / digit / lowernum / alnum */
+  charset: string;
+  /** 树的点编号从几开始（多数题是 1，有的从 0） */
+  base: number;
+  /** 单个整数的取值来源：custom 自己填 / ref 上界引用前面的变量 */
+  intBound: "custom" | "ref";
+}
+
+/** 测试点生成：三份代码 + 输入结构 + 范围表 + 基础种子 */
+export interface GenSettings {
+  genCode: string;
+  validatorCode: string;
+  stdCode: string;
+  seedBase: number;
+  /** 一共造几个测试点 */
+  count: number;
+  /** 逐点参数规则（按编号区间生效） */
+  rules: GenRule[];
+  /** "code" 写 testlib；"form" 点选输入结构 */
+  mode: "code" | "form";
+  fields: GenField[];
+  /** 是否用标程出 .out */
+  useStd: boolean;
+}
+
+/** 试跑一组的结果 */
+export interface PreviewOutcome {
+  input: string;
+  output: string | null;
+}
+
+/** 测试点生成结果 */
+export interface GenSummary {
+  points: number;
+  zipPath: string;
+  /** 生成详情文件（在包旁边，不进包） */
+  infoPath: string;
+  elapsedMs: number;
+}

@@ -107,6 +107,43 @@ pub fn workspace_test_cases(strm: &str) -> PathBuf {
     workspace_dir().join(strm).join("cases.json")
 }
 
+/// 测试点生成：生成器源码（testlib 写法）
+pub fn workspace_gen_cpp(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("gen.cpp")
+}
+
+pub fn workspace_gen_bin(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("gen.bin")
+}
+
+/// 标程源码（可选，用来出答案）
+pub fn workspace_std_cpp(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("std.cpp")
+}
+
+pub fn workspace_std_bin(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("std.bin")
+}
+
+/// 数据校验器（testlib validator 写法，可选）
+pub fn workspace_validator_cpp(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("validator.cpp")
+}
+
+pub fn workspace_validator_bin(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("validator.bin")
+}
+
+/// 测试点范围配置（范围表 + 起始种子）
+pub fn workspace_gen_config(strm: &str) -> PathBuf {
+    workspace_dir().join(strm).join("gen.json")
+}
+
+/// 测试点文件：`<编号>.in` / `<编号>.out`
+pub fn workspace_test_point(strm: &str, index: usize, ext: &str) -> PathBuf {
+    workspace_dir().join(strm).join(format!("{index}.{ext}"))
+}
+
 /// 交互题用的交互器源码
 pub fn workspace_interactor(strm: &str) -> PathBuf {
     workspace_dir().join(strm).join("interactor.cpp")

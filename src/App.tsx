@@ -18,6 +18,8 @@ import { usePanelResize } from "./hooks/usePanelResize";
 import ProblemArrivalModal from "./components/ProblemArrivalModal";
 import EditorArea from "./components/workspace/EditorArea";
 import TestPanel from "./components/workspace/TestPanel";
+import GenPanel from "./components/workspace/GenPanel";
+import { useGen } from "./hooks/useGen";
 import { lazy, Suspense } from "react";
 
 // 设置面板很大，按需加载
@@ -31,6 +33,8 @@ export default function App() {
   // ── 激活 Hooks 拿到所有数据和方法 ──
   const workspace = useWorkspace();
   const setting = useSetting();
+  // 测试点生成：左栏编辑器与右栏范围面板共用同一份状态
+  const gen = useGen(workspace.activeFile || null);
   
   // 题目接收处理器，需要用到 workspace 的部分能力
   const { fileSidebarWidth, testPanelWidth, startDragFiles, startDragTest } = usePanelResize();
@@ -48,6 +52,8 @@ export default function App() {
   const [guideDismissed, setGuideDismissed] = useState(false);
   const [toolchainBusy, setToolchainBusy] = useState(false);
   const [fetchError, setFetchError] = useState("");
+  /** 中间当前标签：右栏据此在「测试用例」和「测试点范围」之间切换 */
+  const [centerTab, setCenterTab] = useState("code");
   /** 抓题进度：stage + 文案 + 开始时间（用来显示已等几秒） */
   const [fetchStage, setFetchStage] = useState<{ stage: string; message: string; at: number } | null>(null);
   const [fetchElapsed, setFetchElapsed] = useState(0);
@@ -219,6 +225,8 @@ export default function App() {
             onReparse={async () => {
               await workspace.reparseProblem();
             }}
+            gen={gen}
+            onViewModeChange={setCenterTab}
             setProblemMeta={workspace.setProblemMeta}
             compileSettings={setting.compileSettings}
             tabShortcut={setting.tabShortcut}
@@ -229,11 +237,17 @@ export default function App() {
 
           <div className="resize-divider" onMouseDown={startDragTest} style={{ width: "5px", background: "transparent", cursor: "col-resize", zIndex: 5 }} />
 
-          {/* 右侧：测试用例面板组件 */}
-          <TestPanel 
-            testCases={workspace.testCases} setTestCases={workspace.setTestCases} width={testPanelWidth}
-            onRunAll={() => workspace.runAll(setting.compileSettings, setting.concurrency)}
-          />
+          {/* 右侧：测试用例面板 / 测试点范围面板 */}
+          {centerTab === "gen" ? (
+            <div style={{ width: testPanelWidth ?? 320, flexShrink: 0, height: "100%" }}>
+              <GenPanel gen={gen} />
+            </div>
+          ) : (
+            <TestPanel 
+              testCases={workspace.testCases} setTestCases={workspace.setTestCases} width={testPanelWidth}
+              onRunAll={() => workspace.runAll(setting.compileSettings, setting.concurrency)}
+            />
+          )}
         </div>
 
       </div>

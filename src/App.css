@@ -700,3 +700,61 @@ input[type="range"].range::-moz-range-thumb {
   border-color: rgba(110, 168, 254, 0.55);
   color: #fff;
 }
+
+/* 数字输入框去掉上下箭头：调参数时误点 spinner 会改错值 */
+.no-spin::-webkit-outer-spin-button,
+.no-spin::-webkit-inner-spin-button {
+  -webkit-appearance: none;
+  margin: 0;
+}
+.no-spin {
+  -moz-appearance: textfield;
+  appearance: textfield;
+}
+
+/* 表单模式的输入控件：输入框和下拉框共用一套外观，高度/字号/边框都对齐 */
+.form-input,
+.form-select {
+  height: 22px;
+  box-sizing: border-box;
+  background-color: rgba(255, 255, 255, 0.08);
+  color: #e6e6e6;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-radius: 4px;
+  padding: 0 6px;
+  font-size: 11px;
+  font-family: inherit;
+  outline: none;
+  transition: border-color 0.15s;
+}
+
+.form-input:focus,
+.form-select:focus {
+  border-color: rgba(110, 168, 254, 0.65);
+}
+
+.form-input::placeholder {
+  color: rgba(255, 255, 255, 0.32);
+}
+
+.form-select {
+  -webkit-appearance: none;
+  appearance: none;
+  padding-right: 16px;
+  cursor: pointer;
+  /* 自绘小三角，不依赖系统外观 */
+  background-image:
+    linear-gradient(45deg, transparent 50%, #9aa4b2 50%),
+    linear-gradient(135deg, #9aa4b2 50%, transparent 50%);
+  background-position:
+    calc(100% - 9px) 50%,
+    calc(100% - 5px) 50%;
+  background-size: 4px 4px, 4px 4px;
+  background-repeat: no-repeat;
+}
+
+/* 展开后的选项列表保持深色 */
+.form-select option {
+  background-color: #1c1c26;
+  color: #e6e6e6;
+}

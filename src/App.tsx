@@ -12,6 +12,7 @@ import { useProblem } from "./hooks/useProblem";
 
 // 3️⃣ 引入你的“手脚” UI 组件
 import FileSidebar from "./components/workspace/FileSidebar";
+import ProfilePage from "./components/profile/ProfilePage";
 import TitleBar from "./components/layout/TitleBar";
 import { useTauriEvent } from "./hooks/useTauriEvent";
 import { usePanelResize } from "./hooks/usePanelResize";
@@ -188,9 +189,24 @@ export default function App() {
         {/* 压暗层：壁纸之上、所有面板之下 */}
         <div className="content-scrim" />
 
+        {/* ── 个人页 ── */}
+        {activeTab === "profile" && (
+          <div style={{ position: "relative", zIndex: 2, height: "100%", overflowY: "auto" }}>
+            <ProfilePage />
+          </div>
+        )}
+
         {/* ── 代码实验室 ── */}
         {/* z-index 必须高于 .content-scrim，否则压暗层会盖在面板上 */}
-        <div style={{ display: "flex", width: "100%", height: "100%", position: "relative", zIndex: 2 }}>
+        <div
+          style={{
+            display: activeTab === "profile" ? "none" : "flex",
+            width: "100%",
+            height: "100%",
+            position: "relative",
+            zIndex: 2,
+          }}
+        >
           
           {/* 左侧：文件树组件 */}
           <FileSidebar 
@@ -227,6 +243,13 @@ export default function App() {
             }}
             gen={gen}
             onViewModeChange={setCenterTab}
+            tags={workspace.files.find((f) => f.stem === workspace.activeFile)?.tags ?? []}
+            onSaveTags={async (next) => {
+              if (!workspace.activeFile) return;
+              await invoke("set_problem_tags", { stem: workspace.activeFile, tags: next });
+              // 重新扫一遍工作区，让侧栏和标签条都拿到新值
+              await workspace.reload?.();
+            }}
             setProblemMeta={workspace.setProblemMeta}
             compileSettings={setting.compileSettings}
             tabShortcut={setting.tabShortcut}

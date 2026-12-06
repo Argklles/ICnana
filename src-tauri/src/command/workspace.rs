@@ -26,6 +26,8 @@ struct WsIndexEntry {
     url: String,
     name: String,
     oj: String,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 fn load_index(dir: &Path) -> WsIndex {
@@ -60,10 +62,13 @@ fn read_workspace_entry(
     let qjson_mtime = file_mtime_nanos(&qjson);
 
     // 缓存命中：question.json 没变过，直接用索引里的摘要
-    let (url, name, oj) = match index.entries.get(stem) {
-        Some(entry) if entry.mtime == qjson_mtime && qjson_mtime > 0 => {
-            (entry.url.clone(), entry.name.clone(), entry.oj.clone())
-        }
+    let (url, name, oj, tags) = match index.entries.get(stem) {
+        Some(entry) if entry.mtime == qjson_mtime && qjson_mtime > 0 => (
+            entry.url.clone(),
+            entry.name.clone(),
+            entry.oj.clone(),
+            entry.tags.clone(),
+        ),
         _ => {
             let meta_value: serde_json::Value = fs::read_to_string(&qjson)
                 .ok()
@@ -84,12 +89,28 @@ fn read_workspace_entry(
                 .map(|s| s.to_string())
                 .unwrap_or_else(|| detect_oj(&url));
 
+            let tags = meta_value["tags"]
+                .as_array()
+                .map(|items| {
+                    items
+                        .iter()
+                        .filter_map(|item| item.as_str().map(|s| s.to_string()))
+                        .collect::<Vec<String>>()
+                })
+                .unwrap_or_default();
+
             index.entries.insert(
                 stem.to_string(),
-                WsIndexEntry { mtime: qjson_mtime, url: url.clone(), name: name.clone(), oj: oj.clone() },
+                WsIndexEntry {
+                    mtime: qjson_mtime,
+                    url: url.clone(),
+                    name: name.clone(),
+                    oj: oj.clone(),
+                    tags: tags.clone(),
+                },
             );
 
-            (url, name, oj)
+            (url, name, oj, tags)
         }
     };
 
@@ -98,6 +119,7 @@ fn read_workspace_entry(
 
     WorkspaceFile {
         stem: stem.to_string(),
+        tags,
         name,
         url,
         oj,
@@ -155,6 +177,7 @@ pub fn list_workspace_files() -> Vec<WorkspaceFile> {
         let _ = new_workspace_file(default_stem.to_string(), None);
         files.push(WorkspaceFile {
             stem: default_stem.to_string(),
+            tags: Vec::new(),
             name: default_stem.to_string(),
             url: String::new(),
             oj: "other".to_string(),

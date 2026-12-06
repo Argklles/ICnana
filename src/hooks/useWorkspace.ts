@@ -277,6 +277,12 @@ export function useWorkspace() {
     };
 
     // ── 集合（收藏夹就是 id 为 favorites 的那个内置集合）───────
+    /** 重新扫一遍工作区（标签、名字等元数据变了以后用） */
+    const reload = async () => {
+        const updated = await invoke<WorkspaceFile[]>("list_workspace_files");
+        setFiles(updated);
+    };
+
     const refreshCollections = async () => {
         try {
             setCollections(await invoke<Collection[]>("list_collections"));
@@ -360,6 +366,7 @@ export function useWorkspace() {
         toggleInCollection,
         createCollection,
         deleteCollection,
-        refreshCollections
+        refreshCollections,
+        reload
     }
 }

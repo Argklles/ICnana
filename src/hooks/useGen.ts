@@ -1,7 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { DEFAULT_GEN_CODE, DEFAULT_GEN_FIELDS } from "../config/constants";
-import { GenField, GenFieldKind, GenRule, GenSettings, GenSummary, PreviewOutcome } from "../config/types";
+import {
+  GenField,
+  GenFieldKind,
+  GenRule,
+  GenSettings,
+  GenSummary,
+  PreviewOutcome,
+  StressOptions,
+  StressResult,
+} from "../config/types";
 import { useTauriEvent } from "./useTauriEvent";
 
 /** 终端里的一行：info 普通 / ok 成功 / err 错误 / out 生成出来的数据 */
@@ -54,6 +63,13 @@ export interface GenController {
 
   logs: GenLog[];
   clearLogs: () => void;
+
+  /** 对拍：一直造小数据，标程 vs 你的程序 */
+  stressResult: StressResult | null;
+  stressBusy: boolean;
+  runStress: (options: StressOptions) => Promise<void>;
+  /** 中途停止（下一组开始时生效） */
+  cancelStress: () => void;
 }
 
 function emptySettings(): GenSettings {
@@ -77,6 +93,8 @@ export function useGen(stem: string | null): GenController {
   const [result, setResult] = useState<GenSummary | null>(null);
   const [error, setError] = useState("");
   const [logs, setLogs] = useState<GenLog[]>([]);
+  const [stressResult, setStressResult] = useState<StressResult | null>(null);
+  const [stressBusy, setStressBusy] = useState(false);
 
   const append = useCallback((kind: GenLog["kind"], text: string) => {
     setLogs((prev) => {
@@ -124,6 +142,11 @@ export function useGen(stem: string | null): GenController {
       alive = false;
     };
   }, [stem]);
+
+  useTauriEvent<GenProgress>("stress-progress", (payload) => {
+    if (payload.stage === "done") return;
+    append(payload.stage === "skip" ? "info" : "info", payload.message);
+  });
 
   useTauriEvent<GenProgress>("gen-progress", (payload) => {
     if (payload.stage === "done") {
@@ -189,7 +212,7 @@ export function useGen(stem: string | null): GenController {
     try {
       const code = await invoke<string>("export_gen_code", { settings });
       setSettings((prev) => ({ ...prev, genCode: code, mode: "code" }));
-      append("ok", "已导出成代码（切到「代码」标签页可改）");
+      append("ok", "已导出为生成器代码，可在「代码」标签页修改");
     } catch (e) {
       append("err", `导出失败：${e}`);
       throw e;
@@ -255,7 +278,7 @@ export function useGen(stem: string | null): GenController {
 
   const preview = useCallback(async () => {
     if (!stem) return;
-    append("info", "试跑一组…");
+    append("info", "试跑：生成第 1 组数据");
     try {
       const result = await invoke<PreviewOutcome>("preview_generate", { stem, settings });
       // 输入用 >，标程输出用 <（跟手动对答里那套标记一致）
@@ -269,6 +292,47 @@ export function useGen(stem: string | null): GenController {
       append("err", String(e));
     }
   }, [stem, settings, append]);
+
+  const runStress = useCallback(
+    async (options: StressOptions) => {
+      if (!stem || stressBusy) return;
+      setStressBusy(true);
+      setStressResult(null);
+      append("info", `开始对拍，最多 ${options.iterations} 组`);
+      try {
+        const result = await invoke<StressResult>("run_stress", { stem, settings, options });
+        setStressResult(result);
+        if (result.mismatch) {
+          append("err", `第 ${result.mismatch.index} 组输出不一致（种子 ${result.mismatch.seed}）`);
+        } else if (result.error) {
+          append("err", result.error);
+        } else if (result.cancelled) {
+          append("info", `已停止（跑完 ${result.done} 组）`);
+        } else {
+          const skipped = result.skipped > 0 ? `，跳过 ${result.skipped} 组` : "";
+          append("ok", `${result.done} 组全部一致${skipped}（${result.elapsedMs} ms）`);
+        }
+      } catch (e) {
+        append("err", String(e));
+        setStressResult({
+          done: 0,
+          mismatch: null,
+          error: String(e),
+          skipped: 0,
+          cancelled: false,
+          elapsedMs: 0,
+        });
+      } finally {
+        setStressBusy(false);
+      }
+    },
+    [stem, settings, stressBusy, append]
+  );
+
+  const cancelStress = useCallback(() => {
+    void invoke("cancel_stress");
+    append("info", "已请求停止，将在当前组结束后终止");
+  }, [append]);
 
   const openFolder = useCallback(async () => {
     if (!stem) return;
@@ -300,5 +364,9 @@ export function useGen(stem: string | null): GenController {
     openFolder,
     logs,
     clearLogs,
+    stressResult,
+    stressBusy,
+    runStress,
+    cancelStress,
   };
 }

@@ -1,5 +1,8 @@
 pub mod ai;
 pub mod gen;
+pub mod stress;
+pub mod tags;
+pub mod user;
 pub mod read_and_judge;
 pub mod reparse;
 pub mod workspace;

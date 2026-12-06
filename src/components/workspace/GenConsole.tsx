@@ -19,10 +19,17 @@ export default function GenConsole({
   gen,
   height = 180,
   onResizeHeight,
+  showPreview = true,
+  fill = false,
 }: {
   gen: GenController;
+  /** 固定高度；fill=true 时忽略它、撑满父容器 */
   height?: number;
   onResizeHeight?: (next: number) => void;
+  /** 是否显示「试跑一组」（对拍页不需要） */
+  showPreview?: boolean;
+  /** 撑满父容器（对拍页用） */
+  fill?: boolean;
 }) {
   const logs: GenLog[] = gen.logs ?? [];
   const bodyRef = useRef<HTMLDivElement | null>(null);
@@ -58,8 +65,8 @@ export default function GenConsole({
   return (
     <div
       style={{
-        height,
-        flexShrink: 0,
+        height: fill ? "100%" : height,
+        flexShrink: fill ? 1 : 0,
         display: "flex",
         flexDirection: "column",
         borderTop: "1px solid var(--border)",
@@ -89,14 +96,16 @@ export default function GenConsole({
         }}
       >
         <span style={{ fontSize: 11, color: "var(--text-dim)", fontWeight: 600 }}>终端</span>
-        <button
-          className="ghost-btn"
-          style={{ padding: "1px 8px", fontSize: 11 }}
-          title="只造第一组，把输入显示在这里"
-          onClick={() => void gen.preview()}
-        >
-          试跑一组
-        </button>
+        {showPreview && (
+          <button
+            className="ghost-btn"
+            style={{ padding: "1px 8px", fontSize: 11 }}
+            title="只造第一组，把输入显示在这里"
+            onClick={() => void gen.preview()}
+          >
+            试跑一组
+          </button>
+        )}
         <button
           className="ghost-btn"
           style={{ padding: "1px 8px", fontSize: 11, marginLeft: "auto" }}

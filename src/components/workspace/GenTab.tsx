@@ -4,6 +4,7 @@ import Editor from "@monaco-editor/react";
 import type { GenController } from "../../hooks/useGen";
 import GenFields from "./GenFields";
 import GenConsole from "./GenConsole";
+import StressTab from "./StressTab";
 
 interface GenTabProps {
   gen: GenController;
@@ -11,25 +12,32 @@ interface GenTabProps {
   indentSize: number;
   /** 没有打开题目时禁用编辑 */
   active: boolean;
+  /** 题目时限，对拍默认用它 */
+  timeLimit?: number;
 }
 
-type CodeKind = "gen" | "validator" | "std";
+type CodeKind = "gen" | "validator" | "std" | "stress";
 
 const TABS: { key: CodeKind; label: string; hint: string }[] = [
   { key: "gen", label: "生成器", hint: "testlib：规模自己定，附加参数里可调" },
   { key: "validator", label: "校验器", hint: "可选：数据不合法就 fail" },
   { key: "std", label: "标程", hint: "可选：用输入算出 .out" },
+  { key: "stress", label: "对拍", hint: "小数据反复跑：标程 vs 你的程序，第一处不同就停" },
 ];
 
 /** 「测试点生成」标签页的左栏：三份代码各一个编辑器 */
-export default function GenTab({ gen, editorTheme, indentSize, active }: GenTabProps) {
+export default function GenTab({ gen, editorTheme, indentSize, active, timeLimit = 2000 }: GenTabProps) {
   const [kind, setKind] = useState<CodeKind>("gen");
   // 终端高度：拖动上边缘可调
   const [consoleHeight, setConsoleHeight] = useState(180);
   const formMode = gen.settings.mode === "form";
 
   const code =
-    kind === "gen" ? gen.settings.genCode : kind === "validator" ? gen.settings.validatorCode : gen.settings.stdCode;
+    kind === "gen"
+      ? gen.settings.genCode
+      : kind === "validator"
+      ? gen.settings.validatorCode
+      : gen.settings.stdCode;
 
   const current = TABS.find((tab) => tab.key === kind)!;
   const stdHint = !gen.settings.useStd && kind === "std";
@@ -117,24 +125,30 @@ export default function GenTab({ gen, editorTheme, indentSize, active }: GenTabP
             : current.hint}
         </span>
 
-        <button
-          className="ghost-btn"
-          style={{ marginLeft: "auto", opacity: active ? 1 : 0.5 }}
-          disabled={!active}
-          onClick={() => void gen.save()}
-        >
-          保存
-        </button>
+        {kind !== "stress" && (
+          <button
+            className="ghost-btn"
+            style={{ marginLeft: "auto", opacity: active ? 1 : 0.5 }}
+            disabled={!active}
+            onClick={() => void gen.save()}
+          >
+            保存
+          </button>
+        )}
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: formMode ? "none" : "block" }}>
+      <div style={{ flex: 1, minHeight: 0, display: kind === "stress" ? "block" : "none" }}>
+        <StressTab gen={gen} timeLimit={timeLimit} />
+      </div>
+
+      <div style={{ flex: 1, minHeight: 0, display: formMode || kind === "stress" ? "none" : "block" }}>
         <Editor
           height="100%"
           path={`${kind}.cpp`}
           defaultLanguage="cpp"
           theme={editorTheme}
           value={code}
-          onChange={(v) => gen.setCode(kind, v || "")}
+          onChange={(v) => gen.setCode(kind === "stress" ? "gen" : kind, v || "")}
           options={{
             fontSize: 14,
             minimap: { enabled: false },
@@ -153,11 +167,13 @@ export default function GenTab({ gen, editorTheme, indentSize, active }: GenTabP
         />
       </div>
 
-      <div style={{ flex: 1, minHeight: 0, display: formMode ? "block" : "none" }}>
+      <div style={{ flex: 1, minHeight: 0, display: formMode && kind !== "stress" ? "block" : "none" }}>
         <GenFields gen={gen} />
       </div>
 
-      <GenConsole gen={gen} height={consoleHeight} onResizeHeight={setConsoleHeight} />
+      {kind !== "stress" && (
+        <GenConsole gen={gen} height={consoleHeight} onResizeHeight={setConsoleHeight} />
+      )}
     </div>
   );
 }

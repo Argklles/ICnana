@@ -19,7 +19,15 @@ interface TitleBarProps {
   onToggleSettings: () => void;
 }
 
+/**
+ * Linux（GTK）上不做自绘缩放热区：
+ * `startResizeDragging` 是通过 IPC 调过去的，不在 GDK 的 button-press 事件里，
+ * 在 Hyprland 这类合成器上偶尔会进入「交互缩放」状态却不结束——
+ * 表现就是鼠标被合成器抓走，连合成器自己的按钮都点不动。
+ * 缩放交给窗口管理器（Hyprland: SUPER + 右键拖动）。
+ */
 const RESIZE_HANDLES: { dir: string; style: React.CSSProperties }[] = [
+  // 只在非 Linux 上启用；Linux 由下面的 FILTER 过滤掉
   { dir: "North", style: { top: 0, left: 8, right: 8, height: 4, cursor: "ns-resize" } },
   { dir: "South", style: { bottom: 0, left: 8, right: 8, height: 4, cursor: "ns-resize" } },
   { dir: "West", style: { left: 0, top: 8, bottom: 8, width: 4, cursor: "ew-resize" } },
@@ -29,6 +37,10 @@ const RESIZE_HANDLES: { dir: string; style: React.CSSProperties }[] = [
   { dir: "SouthWest", style: { bottom: 0, left: 0, width: 10, height: 10, cursor: "nesw-resize" } },
   { dir: "SouthEast", style: { bottom: 0, right: 0, width: 10, height: 10, cursor: "nwse-resize" } },
 ];
+
+/** Linux 上禁用自绘缩放热区（见上面的说明） */
+const ENABLE_RESIZE_HANDLES =
+  typeof navigator === "undefined" ? true : !/Linux/i.test(navigator.userAgent);
 
 export default function TitleBar({
   activeTab,
@@ -91,18 +103,23 @@ export default function TitleBar({
 
   return (
     <>
-      {/* 边缘缩放热区：decorations=false 之后 WM 不再提供边框拖拽 */}
-      {RESIZE_HANDLES.map(({ dir, style }) => (
+      {/* 边缘缩放热区：decorations=false 之后 Windows / macOS 需要自绘，Linux 交给 WM */}
+      {ENABLE_RESIZE_HANDLES &&
+        RESIZE_HANDLES.map(({ dir, style }) => (
         <div
           key={dir}
           onMouseDown={(e) => {
             e.preventDefault();
-            // @ts-ignore ResizeDirection 是字符串枚举
-            win.startResizeDragging(dir);
+            try {
+              // @ts-ignore ResizeDirection 是字符串枚举
+              win.startResizeDragging(dir);
+            } catch {
+              // 某些合成器上这个调用会失败；失败就当没点过，不弹错
+            }
           }}
           style={{ position: "fixed", zIndex: 9999, ...style }}
         />
-      ))}
+        ))}
 
       <div
         data-tauri-drag-region
@@ -125,6 +142,10 @@ export default function TitleBar({
 
         <div onClick={() => onSelectTab("code")} style={tabStyle(activeTab === "code")}>
           IDE
+        </div>
+
+        <div onClick={() => onSelectTab("profile")} style={tabStyle(activeTab === "profile")}>
+          个人
         </div>
 
         {/* 中间整段都可以拖 */}

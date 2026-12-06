@@ -80,7 +80,7 @@ export function checkParams(fields: GenField[], text: string): string | null {
   const names = fieldNames(fields);
   for (const token of trimmed.split(/\s+/)) {
     const eq = token.indexOf("=");
-    if (eq < 0) return `「${token}」少了等号，应该写成 名字=值`;
+    if (eq < 0) return `「${token}」缺少等号，格式应为 名字=值`;
 
     const key = token.slice(0, eq);
     const value = token.slice(eq + 1).trim();
@@ -95,14 +95,14 @@ export function checkParams(fields: GenField[], text: string): string | null {
     switch (field.kind) {
       case "int":
         if (prop === "cnt") {
-          return `「${token}」：整数没有 .cnt——上界请用 ${fieldName}.hi= 或改「上界写式子」`;
+          return `「${token}」：整数字段不支持 .cnt，上界请用 ${fieldName}.hi= 或修改字段的上界表达式`;
         }
         if (prop === "lo" || prop === "hi") {
-          if (!isNumber(value)) return `「${token}」：${prop} 要写单个数字（支持 1e5）`;
+          if (!isNumber(value)) return `「${token}」：${prop} 应为单个整数（支持 1e5）`;
         } else if (prop) {
           return `「${token}」：整数只支持 ${fieldName}=值 / ${fieldName}.lo=下界 / ${fieldName}.hi=上界`;
         } else if (!isRange(value)) {
-          return `「${token}」：取值要写成 1..10 或单个数字（支持 1e5）`;
+          return `「${token}」：取值格式应为 1..10 或单个整数（支持 1e5）`;
         }
         break;
       case "ints":
@@ -111,9 +111,9 @@ export function checkParams(fields: GenField[], text: string): string | null {
         } else if (prop === "layout") {
           if (value !== "line" && value !== "each") return `「${token}」：布局只能是 line 或 each`;
         } else if (prop === "cnt") {
-          if (!isExpression(value)) return `「${token}」：数量要写变量或式子（比如 n/2）`;
+          if (!isExpression(value)) return `「${token}」：数量应为变量或表达式（例如 n/2）`;
           const missing = unknownVariables(value, names);
-          if (missing.length) return `「${token}」：变量「${missing[0]}」还没定义`;
+          if (missing.length) return `「${token}」：变量「${missing[0]}」未定义`;
         } else {
           return `「${token}」：数组只支持 .val / .layout / .cnt`;
         }
@@ -122,7 +122,7 @@ export function checkParams(fields: GenField[], text: string): string | null {
         if (prop === "layout") {
           if (value !== "line" && value !== "each") return `「${token}」：布局只能是 line 或 each`;
         } else if (prop === "cnt") {
-          if (!isExpression(value)) return `「${token}」：数量要写变量或式子`;
+          if (!isExpression(value)) return `「${token}」：数量应为变量或表达式`;
         } else {
           return `「${token}」：排列只支持 .layout / .cnt`;
         }
@@ -135,7 +135,7 @@ export function checkParams(fields: GenField[], text: string): string | null {
         } else if (prop === "base") {
           if (!/^\d+$/.test(value)) return `「${token}」：编号起点要是非负整数`;
         } else if (prop === "cnt") {
-          if (!isExpression(value)) return `「${token}」：数量要写变量或式子`;
+          if (!isExpression(value)) return `「${token}」：数量应为变量或表达式`;
         } else {
           return `「${token}」：树只支持 .shape / .base / .cnt`;
         }
@@ -146,7 +146,7 @@ export function checkParams(fields: GenField[], text: string): string | null {
             return `「${token}」：字符集只能是 lower / upper / digit / lowernum / alnum`;
           }
         } else if (prop === "cnt") {
-          if (!isExpression(value)) return `「${token}」：长度要写变量或式子`;
+          if (!isExpression(value)) return `「${token}」：长度应为变量或表达式`;
         } else {
           return `「${token}」：字符串只支持 .charset / .cnt`;
         }

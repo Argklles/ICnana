@@ -6,6 +6,8 @@ import { invoke } from "@tauri-apps/api/core";
 import { CompileSettings, QuestionMeta, TestCase } from "../../config/types";
 import type { GenController } from "../../hooks/useGen";
 import GenTab from "./GenTab";
+import TagPicker from "./TagPicker";
+import { tagChipStyle } from "../../config/algoTags";
 import { CodeTheme } from "../../config/constants";
 import { COMMON_COLORS, THEME_RULES } from "../../config/codeThemes";
 import { lazy, Suspense } from "react";
@@ -58,6 +60,10 @@ interface EditorAreaProps {
   gen: GenController;
   /** 当前中间标签变化时通知外层（右栏据此切换「用例 / 测试点范围」） */
   onViewModeChange?: (mode: string) => void;
+  /** 当前题目的算法标签（手动打） */
+  tags?: string[];
+  /** 保存标签后刷新工作区 */
+  onSaveTags?: (tags: string[]) => void | Promise<void>;
   testCases: TestCase[];
   setProblemMeta: (meta: QuestionMeta | null) => void;
   compileSettings: CompileSettings;
@@ -85,6 +91,8 @@ export default function EditorArea({
   onReparse,
   gen,
   onViewModeChange,
+  tags = [],
+  onSaveTags,
   testCases,
   setProblemMeta,
   compileSettings,
@@ -97,6 +105,7 @@ export default function EditorArea({
   // 1️⃣ 纯内部 UI 状态：当前是看代码还是看题目
   type ViewMode = "code" | "problem" | "interactive" | "gen";
   const [viewMode, setViewMode] = useState<ViewMode>("code");
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
   // 懒加载的面板：第一次切过去才下载 chunk，之后保持挂载（display:none）
   const [problemOpened, setProblemOpened] = useState(false);
@@ -347,6 +356,24 @@ export default function EditorArea({
             测试点生成
           </button>
 
+          {/* 当前题目记录的算法分类：点一下改 */}
+          <div style={{ display: "flex", alignItems: "center", gap: 4, marginLeft: "auto", paddingRight: 6 }}>
+            {tags.map((tag) => (
+              <span key={tag} style={tagChipStyle(tag)}>
+                {tag}
+              </span>
+            ))}
+            <button
+              className="ghost-btn"
+              style={{ padding: "0 6px", fontSize: 11, height: 18 }}
+              title="记录这道题用到的算法"
+              onClick={() => setTagPickerOpen(true)}
+              disabled={!activeFile}
+            >
+              记录本题
+            </button>
+          </div>
+
           {problemMeta && (
             <div style={{ marginLeft: "auto", display: "flex", alignItems: "center", gap: 10, paddingRight: 4 }}>
               <div style={{ display: "flex", gap: 2, background: "rgba(255,255,255,0.06)", borderRadius: 7, padding: 2 }}>
@@ -405,6 +432,7 @@ export default function EditorArea({
               />
             </div>
             <div style={{ height: "100%", display: viewMode === "problem" ? "block" : "none" }}>
+
               {problemOpened && (
                 <Suspense fallback={<div style={{ padding: 24, color: "var(--text-dim)" }}>加载题面…</div>}>
                   <ProblemTab
@@ -429,6 +457,7 @@ export default function EditorArea({
                 editorTheme={`icnana-${codeTheme}`}
                 indentSize={indentSize}
                 active={!!activeFile}
+                timeLimit={problemMeta?.timeLimit ?? 2000}
               />
             </div>
             <div style={{ height: "100%", display: viewMode === "interactive" ? "flex" : "none", flexDirection: "column", minHeight: 0 }}>
@@ -449,7 +478,22 @@ export default function EditorArea({
             </div>
         </div>
       </div>
-      
+
+      {/* 标签弹窗挂在这里：不能放进上面的面板容器，否则面板 display:none 时弹窗也看不见 */}
+      {tagPickerOpen && activeFile && (
+        <TagPicker
+          selected={tags}
+          onChange={async (next) => {
+            try {
+              await onSaveTags?.(next);
+            } catch (e) {
+              alert(`保存失败：${e}`);
+            }
+          }}
+          onClose={() => setTagPickerOpen(false)}
+        />
+      )}
+
     </div>
   );
 }

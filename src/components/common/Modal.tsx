@@ -1,4 +1,4 @@
-import { CSSProperties, ReactNode } from "react";
+import { CSSProperties, ReactNode, useEffect } from "react";
 
 /** 通用弹窗外壳：遮罩 + 居中面板，跟「接收新题目」那个保持一样的观感 */
 export function Modal({
@@ -7,6 +7,8 @@ export function Modal({
   onClose,
   width = 560,
   scroll = true,
+  panelBackground = "rgba(18, 18, 26, 0.97)",
+  footer,
 }: {
   title: string;
   children: ReactNode;
@@ -14,7 +16,20 @@ export function Modal({
   width?: number;
   /** false = 内容区不滚动，交给子元素自己分栏滚 */
   scroll?: boolean;
+  /** 面板底色：深色叠深色会看不清，需要的调用方可以换成不透明色 */
+  panelBackground?: string;
+  /** 页脚按钮：不传 = 默认「知道了」；传 null = 不渲染页脚（调用方自己有按钮） */
+  footer?: ReactNode | null;
 }) {
+  // Esc 关闭：万一哪个弹窗卡住，至少有个退路
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+
   const btn: CSSProperties = {
     borderRadius: 6,
     cursor: "pointer",
@@ -41,12 +56,13 @@ export function Modal({
         justifyContent: "center",
         alignItems: "center",
         zIndex: 9999,
+        pointerEvents: "auto",
       }}
     >
       <div
         className="modal-panel"
         style={{
-          background: "rgba(18, 18, 26, 0.97)",
+          background: panelBackground,
           border: "1px solid rgba(255,255,255,0.14)",
           borderRadius: 12,
           width,
@@ -92,11 +108,15 @@ export function Modal({
           {children}
         </div>
 
+        {footer !== null && (
         <div style={{ display: "flex", justifyContent: "flex-end", padding: "12px 18px", flexShrink: 0 }}>
-          <button style={btn} onClick={onClose}>
-            知道了
-          </button>
+          {footer ?? (
+            <button style={btn} onClick={onClose}>
+              知道了
+            </button>
+          )}
         </div>
+        )}
       </div>
     </div>
   );

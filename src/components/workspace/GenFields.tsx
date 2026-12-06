@@ -107,7 +107,7 @@ export default function GenFields({ gen }: { gen: GenController }) {
       </div>
 
       {exportError && (
-        <Modal title="还不能导出：结构里还有问题" onClose={() => setExportError("")} width={520}>
+        <Modal title="无法导出：结构存在以下问题" onClose={() => setExportError("")} width={520}>
           <div style={{ whiteSpace: "pre-wrap", lineHeight: 1.9 }}>{exportError}</div>
           <div style={{ marginTop: 12, color: "rgba(255,255,255,0.55)", fontSize: 12 }}>
             这些问题会让导出的代码「能跑但数据不对」，所以先拦住。改完再点一次「导出成代码」。

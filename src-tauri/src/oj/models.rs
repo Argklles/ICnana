@@ -88,6 +88,9 @@ pub fn default_problem_type() -> String {
 pub struct WorkspaceFile {
     /// 文件夹名，也就是切换 / 删除时用的唯一标识
     pub stem: String,
+    /// 手动打的算法标签
+    #[serde(default)]
+    pub tags: Vec<String>,
     /// 展示名（题目名，没有元数据时回退成 stem）
     pub name: String,
     pub url: String,

@@ -24,6 +24,18 @@
   --text-faint: rgba(255, 255, 255, 0.52);
 
   /* 强调色：蓝 → 粉 */
+  /* 标签分色（运行时由主题强调色生成，这里是首帧兜底） */
+  --tag-1: #6ea8fe; --tag-1-bg: rgba(110,168,254,0.26); --tag-1-bd: rgba(110,168,254,0.55); --tag-1-strong: rgba(110,168,254,0.62);
+  --tag-2: #7ecdca; --tag-2-bg: rgba(126,205,202,0.26); --tag-2-bd: rgba(126,205,202,0.55); --tag-2-strong: rgba(126,205,202,0.62);
+  --tag-3: #b8c9a0; --tag-3-bg: rgba(184,201,160,0.26); --tag-3-bd: rgba(184,201,160,0.55); --tag-3-strong: rgba(184,201,160,0.62);
+  --tag-4: #e0b48f; --tag-4-bg: rgba(224,180,143,0.26); --tag-4-bd: rgba(224,180,143,0.55); --tag-4-strong: rgba(224,180,143,0.62);
+  --tag-5: #f0a2b4; --tag-5-bg: rgba(240,162,180,0.26); --tag-5-bd: rgba(240,162,180,0.55); --tag-5-strong: rgba(240,162,180,0.62);
+  --tag-6: #c3a1f0; --tag-6-bg: rgba(195,161,240,0.26); --tag-6-bd: rgba(195,161,240,0.55); --tag-6-strong: rgba(195,161,240,0.62);
+  --tag-7: #9aa7b8; --tag-7-bg: rgba(154,167,184,0.26); --tag-7-bd: rgba(154,167,184,0.55); --tag-7-strong: rgba(154,167,184,0.62);
+  --tag-8: #8fd3c0; --tag-8-bg: rgba(143,211,192,0.26); --tag-8-bd: rgba(143,211,192,0.55); --tag-8-strong: rgba(143,211,192,0.62);
+  --tag-9: #a8b6f0; --tag-9-bg: rgba(168,182,240,0.26); --tag-9-bd: rgba(168,182,240,0.55); --tag-9-strong: rgba(168,182,240,0.62);
+  --tag-10: #9aa7b8; --tag-10-bg: rgba(154,167,184,0.26); --tag-10-bd: rgba(154,167,184,0.55); --tag-10-strong: rgba(154,167,184,0.62);
+
   --accent-blue: #6ea8fe;
   --accent-pink: #f78fb3;
   --accent: #6ea8fe;

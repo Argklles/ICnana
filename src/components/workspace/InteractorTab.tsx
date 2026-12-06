@@ -261,8 +261,8 @@ export default function InteractorTab({
                     style={{ color: "var(--accent-blue)", borderColor: "rgba(110,168,254,0.45)", fontWeight: 700, opacity: runningInteractive ? 0.6 : 1, cursor: runningInteractive ? "wait" : "pointer" }}
                   >
                     {runningInteractive
-                      ? interactiveMode === "peer" ? "对跑中..." : "交互中..."
-                      : interactiveMode === "peer" ? "▶ 运行双程序" : "▶ 运行交互自测"}
+                      ? interactiveMode === "peer" ? "通讯中..." : "交互中..."
+                      : interactiveMode === "peer" ? "▶ 运行通讯" : "▶ 运行交互自测"}
                   </button>
                   <button
                     onClick={saveInteractor}
@@ -278,7 +278,7 @@ export default function InteractorTab({
                       手动对答
                     </button>
                     <button onClick={() => setInteractiveMode("peer")} style={{ background: interactiveMode === "peer" ? "rgba(255,255,255,0.18)" : "transparent", color: interactiveMode === "peer" ? "#fff" : "rgba(255,255,255,0.6)", border: "none", borderRadius: "6px", padding: "3px 10px", fontSize: "11px", fontWeight: interactiveMode === "peer" ? 700 : 500, cursor: "pointer" }}>
-                      双程序对跑
+                      通讯
                     </button>
                   </div>
                   <span style={{ fontSize: "11px", color: "var(--text-faint)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>

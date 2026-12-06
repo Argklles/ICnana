@@ -2,6 +2,7 @@ import { Fragment, useState } from "react";
 import type { CSSProperties } from "react";
 import { Collection, WorkspaceFile } from "../../config/types";
 import { FAVORITES_ID } from "../../config/constants";
+import { tagChipStyle } from "../../config/algoTags";
 
 // 1️⃣ 定义组件需要从父级（或者 Context）接收的 Props
 interface FileSidebarProps {
@@ -67,6 +68,13 @@ export default function FileSidebar({
   const [renameValue, setRenameValue] = useState("");
   const [menuFor, setMenuFor] = useState<string | null>(null); // 展开“加入集合”面板的题目
   const [newCollectionName, setNewCollectionName] = useState("");
+  /** 按算法标签筛选（空 = 不筛选） */
+  const [filterTag, setFilterTag] = useState("");
+
+  const allTags = Array.from(new Set(files.flatMap((file) => file.tags ?? []))).sort();
+  const visibleFiles = filterTag
+    ? files.filter((file) => (file.tags ?? []).includes(filterTag))
+    : files;
 
   // 处理新建文件（包装一下传给父级的 createFile）
   const handleCreate = async () => {
@@ -90,7 +98,7 @@ export default function FileSidebar({
   };
 
   // 引用 → 真实文件（集合里可能残留已删除题目的引用，直接跳过）
-  const byStem = new Map(files.map(f => [f.stem, f]));
+  const byStem = new Map(visibleFiles.map(f => [f.stem, f]));
   const orderOf = new Map(files.map((f, i) => [f.stem, i]));
   const resolveOrdered = (items: string[]) =>
     items
@@ -139,9 +147,26 @@ export default function FileSidebar({
             />
           ) : (
             <>
-              <span style={{ flex: 1, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+              <span style={{ flex: 1, minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
                 {file.name || file.stem}
               </span>
+
+              {/* 标签是次要信息：小一号、半透明、最多两个 */}
+              {(file.tags ?? []).slice(0, 2).map((tag) => (
+                <span
+                  key={tag}
+                  style={{
+                    ...tagChipStyle(tag),
+                    height: 14,
+                    padding: "0 4px",
+                    fontSize: 9,
+                    flexShrink: 0,
+                    opacity: isActive ? 0.9 : 0.55,
+                  }}
+                >
+                  {tag}
+                </span>
+              ))}
 
               {/* ⭐ 收藏 */}
               <span
@@ -230,7 +255,7 @@ export default function FileSidebar({
   const assigned = new Set(
     collections.filter(c => c.kind !== "favorites").flatMap(c => c.items)
   );
-  const unassigned = files.filter(f => !assigned.has(f.stem));
+  const unassigned = visibleFiles.filter(f => !assigned.has(f.stem));
 
   const renderCollection = (collection: Collection) => {
     const items = resolveOrdered(collection.items);
@@ -274,6 +299,26 @@ export default function FileSidebar({
         </button>
       </div>
 
+      {/* 按算法标签筛选（有标签时才显示） */}
+      {allTags.length > 0 && (
+        <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
+          <select
+            className="form-select"
+            value={filterTag}
+            onChange={(e) => setFilterTag(e.target.value)}
+            style={{ width: "100%", fontSize: 11, height: 22 }}
+            title="只看记录了这个算法的题目"
+          >
+            <option value="">全部算法</option>
+            {allTags.map((tag) => (
+              <option key={tag} value={tag}>
+                {tag}（{files.filter((f) => (f.tags ?? []).includes(tag)).length}）
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {/* 新建文件输入框 */}
       {isCreatingFile && (
         <div style={{ padding: "6px 8px", borderBottom: "1px solid var(--border)" }}>
@@ -314,10 +359,17 @@ export default function FileSidebar({
           </>
         )}
 
+        {filterTag && visibleFiles.length === 0 && (
+          <div style={{ padding: "12px 10px", fontSize: "11px", color: "#666" }}>
+            没有记录「{filterTag}」的题
+          </div>
+        )}
+
         {files.length === 0 && (
           <div style={{ padding: "12px 10px", fontSize: "11px", color: "#666" }}>还没有文件，点右上角 + 新建喵</div>
         )}
       </div>
+
     </div>
   );
 }

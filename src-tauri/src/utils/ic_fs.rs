@@ -28,6 +28,26 @@ pub fn workspace_dir() -> PathBuf {
     PathBuf::from("../workspace")
 }
 
+/// 用户自己的数据目录（头像、个人页配置）。
+///
+/// 放在工作区**旁边**，不跟着题目走：头像和个人信息是全局的，
+/// 不该混进某个题目的文件夹，也不该被工作区扫描当成题目。
+pub fn user_dir() -> PathBuf {
+    let workspace = workspace_dir();
+    let base = workspace.parent().map(|p| p.to_path_buf()).unwrap_or(workspace);
+    base.join("user")
+}
+
+/// 头像文件
+pub fn user_avatar() -> PathBuf {
+    user_dir().join("avatar.png")
+}
+
+/// 个人页配置（昵称、handle、知识点列表）
+pub fn user_profile_json() -> PathBuf {
+    user_dir().join("profile.json")
+}
+
 fn copy_dir_all(from: &Path, to: &Path) -> std::io::Result<()> {
     fs::create_dir_all(to)?;
     for entry in fs::read_dir(from)? {

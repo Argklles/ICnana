@@ -31,7 +31,7 @@ export interface HistoryEntry {
   timestamp: number;
 }
 
-export type TabType = "code" | "browser";
+export type TabType = "code" | "profile";
 
 // 编译设置：与 Rust 侧 compiler::options::CompileSettings 一一对应（camelCase 传输）
 export interface CompileSettings {
@@ -55,6 +55,8 @@ export interface WorkspaceFile {
   /** luogu / codeforces / atcoder / other */
   oj: string;
   favorite: boolean;
+  /** 手动打的算法标签 */
+  tags: string[];
 }
 
 /** 外观偏好：背景、玻璃、圆角、强调色 */
@@ -195,5 +197,35 @@ export interface GenSummary {
   zipPath: string;
   /** 生成详情文件（在包旁边，不进包） */
   infoPath: string;
+  elapsedMs: number;
+}
+
+/** 对拍参数 */
+export interface StressOptions {
+  iterations: number;
+  timeLimitMs: number;
+  /** 忽略行末空格和末尾空行 */
+  ignoreTrailingWs: boolean;
+  /** 单组输入上限（字节），超过就跳过 */
+  maxInputBytes?: number;
+}
+
+/** 第一处不一致的现场 */
+export interface StressMismatch {
+  index: number;
+  seed: number;
+  input: string;
+  expected: string;
+  actual: string;
+}
+
+export interface StressResult {
+  done: number;
+  mismatch: StressMismatch | null;
+  error: string | null;
+  /** 因为太大/超时被跳过的组数 */
+  skipped: number;
+  /** 是否被用户中途停止 */
+  cancelled: boolean;
   elapsedMs: number;
 }

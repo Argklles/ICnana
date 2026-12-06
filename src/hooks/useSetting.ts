@@ -1,5 +1,7 @@
 import { useState, useEffect } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { applyTagPalette } from "../utils/themeColor";
+import { TAG_GROUPS } from "../config/algoTags";
 import { CodeTheme, DEFAULT_APPEARANCE, DEFAULT_CONCURRENCY, DEFAULT_AI_CONFIG, DEFAULT_CODE_SHADOW, DEFAULT_CODE_THEME, DEFAULT_COMPILE_SETTINGS, DEFAULT_TAB_SHORTCUT, DEFAULT_TEMPLATE, DEFAULT_TERMINAL_COLORS, TAB_SHORTCUTS, TerminalColors } from "../config/constants"
 import { AiConfig, Appearance, CompileSettings, ThemePreset } from "../config/types"
 import type { TabShortcut } from "../config/constants"
@@ -174,6 +176,8 @@ export function useSetting() {
 
         style.setProperty("--accent-blue", a.blue);
         style.setProperty("--accent-pink", a.pink);
+        // 标签分色跟着强调色走（色相偏移 7 组）
+        applyTagPalette(document.documentElement.style, a.blue, TAG_GROUPS.length);
 
         // 四角独立圆角：直角给 0，否则用统一值
         const radiusOf = (square: boolean[]) => {

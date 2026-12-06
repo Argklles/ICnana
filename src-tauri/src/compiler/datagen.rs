@@ -128,7 +128,7 @@ pub struct FormOptions<'a> {
 /// 按字段表造出一份输入数据
 pub fn generate(options: &FormOptions<'_>) -> Result<String, String> {
     if options.fields.is_empty() {
-        return Err("输入结构是空的：先加一个字段".to_string());
+        return Err("输入结构为空，请至少添加一个字段".to_string());
     }
 
     let fields = apply_overrides(options.fields, options.overrides)?;
@@ -146,7 +146,7 @@ pub fn generate(options: &FormOptions<'_>) -> Result<String, String> {
                         let target = field.count_from.trim();
                         if target.is_empty() {
                             return Err(format!(
-                                "字段 {name} 选了「上界引用变量」，但没说是哪个变量"
+                                "字段 {name} 选择了「上界写式子」，但表达式为空"
                             ));
                         }
                         // 上界是「关于前面变量的式子」，比如 n/2、n*(n-1)/2
@@ -158,7 +158,7 @@ pub fn generate(options: &FormOptions<'_>) -> Result<String, String> {
                     _ => {
                         if field.min > field.max {
                             return Err(format!(
-                                "字段 {name} 的取值区间写反了：{} > {}",
+                                "字段 {name} 的取值区间无效：下限 {} 大于上限 {}",
                                 field.min, field.max
                             ));
                         }
@@ -171,7 +171,7 @@ pub fn generate(options: &FormOptions<'_>) -> Result<String, String> {
             "ints" => {
                 let count = resolve_count(field, &name, &vars)?;
                 if field.min > field.max {
-                    return Err(format!("字段 {name} 的值域写反了"));
+                    return Err(format!("字段 {name} 的值域无效：下限大于上限"));
                 }
                 let values: Vec<u64> = (0..count)
                     .map(|_| rng.range(field.min, field.max))
@@ -225,10 +225,10 @@ pub fn eval_expr(expr: &str, vars: &[(String, u64)]) -> Result<i64, String> {
     let value = parser.parse_sum()?;
     parser.skip_spaces();
     if *parser.pos < chars.len() {
-        return Err(format!("式子「{expr}」里有看不懂的部分：「{}」", chars[*parser.pos..].iter().collect::<String>().trim()));
+        return Err(format!("表达式「{expr}」包含无法识别的部分：「{}」", chars[*parser.pos..].iter().collect::<String>().trim()));
     }
     if value < 0 {
-        return Err(format!("式子「{expr}」算出来是负数"));
+        return Err(format!("表达式「{expr}」的结果为负数"));
     }
     Ok(value)
 }
@@ -291,7 +291,7 @@ impl<'a> ExprParser<'a> {
                     *self.pos += 1;
                     let divisor = self.parse_atom()?;
                     if divisor == 0 {
-                        return Err("式子里除以 0".to_string());
+                        return Err("表达式中除数为 0".to_string());
                     }
                     value /= divisor;
                 }
@@ -307,7 +307,7 @@ impl<'a> ExprParser<'a> {
                 *self.pos += 1;
                 let value = self.parse_sum()?;
                 if !self.eat(')') {
-                    return Err("括号没配上".to_string());
+                    return Err("表达式中的括号不匹配".to_string());
                 }
                 Ok(value)
             }
@@ -317,7 +317,7 @@ impl<'a> ExprParser<'a> {
                     *self.pos += 1;
                 }
                 let text: String = self.chars[start..*self.pos].iter().collect();
-                text.parse::<i64>().map_err(|_| format!("数字「{text}」太大"))
+                text.parse::<i64>().map_err(|_| format!("数值「{text}」超出范围"))
             }
             Some(c) if c.is_ascii_alphabetic() || c == '_' => {
                 let start = *self.pos;
@@ -330,11 +330,11 @@ impl<'a> ExprParser<'a> {
                 if (name == "min" || name == "max") && self.eat('(') {
                     let left = self.parse_sum()?;
                     if !self.eat(',') {
-                        return Err(format!("{name}(...) 少了逗号"));
+                        return Err(format!("{name}(...) 缺少逗号"));
                     }
                     let right = self.parse_sum()?;
                     if !self.eat(')') {
-                        return Err(format!("{name}(...) 少了右括号"));
+                        return Err(format!("{name}(...) 缺少右括号"));
                     }
                     return Ok(if name == "min" {
                         left.min(right)
@@ -347,10 +347,10 @@ impl<'a> ExprParser<'a> {
                     .iter()
                     .find(|(var, _)| var == &name)
                     .map(|(_, value)| *value as i64)
-                    .ok_or_else(|| format!("式子里用到的「{name}」还没定义"))
+                    .ok_or_else(|| format!("表达式中的变量「{name}」未定义"))
             }
-            Some(c) => Err(format!("式子里出现了不认识的字符「{c}」")),
-            None => Err("式子没写完".to_string()),
+            Some(c) => Err(format!("表达式中出现非法字符「{c}」")),
+            None => Err("表达式不完整".to_string()),
         }
     }
 }
@@ -360,7 +360,7 @@ fn resolve_count(field: &FormField, name: &str, vars: &[(String, u64)]) -> Resul
     let target = field.count_from.trim();
     if target.is_empty() {
         return Err(format!(
-            "字段 {name} 的数量还没选：下拉里挑一个变量（比如 n）"
+            "字段 {name} 的数量未设置"
         ));
     }
     // 数量同样接受式子，比如 n/2
@@ -369,10 +369,10 @@ fn resolve_count(field: &FormField, name: &str, vars: &[(String, u64)]) -> Resul
         .max(0) as u64;
 
     if value == 0 {
-        return Err(format!("字段 {name} 的数量是 0（引用的 {target} 取到了 0）"));
+        return Err(format!("字段 {name} 的数量为 0（引用的 {target} 等于 0）"));
     }
     if value > 2_000_000 {
-        return Err(format!("字段 {name} 的数量 {value} 太大（上限 2000000）"));
+        return Err(format!("字段 {name} 的数量 {value} 超过上限 2000000"));
     }
     Ok(value as usize)
 }
@@ -468,7 +468,7 @@ pub fn parse_overrides(fields: &[FormField], text: &str) -> Result<Vec<FieldOver
     for token in text.split_whitespace() {
         let (key, value) = token
             .split_once('=')
-            .ok_or_else(|| format!("参数「{token}」少了等号，应该写成 名字=值"))?;
+            .ok_or_else(|| format!("参数「{token}」缺少等号，格式应为 名字=值"))?;
         let value = value.trim();
         let (field_name, prop) = match key.split_once('.') {
             Some((name, prop)) => (name, prop),
@@ -510,14 +510,14 @@ pub fn parse_overrides(fields: &[FormField], text: &str) -> Result<Vec<FieldOver
             // 只有需要数量的字段才有 .cnt（整数没有）
             ("ints" | "perm" | "tree" | "string", "cnt") => {
                 if value.is_empty() {
-                    return Err(format!("参数「{token}」：数量不能空着"));
+                    return Err(format!("参数「{token}」：数量不能为空"));
                 }
                 out.push(FieldOverride { index, value: OverrideValue::Count(value.to_string()) });
             }
             ("ints" | "perm", "layout") => {
                 if value != "line" && value != "each" {
                     return Err(format!(
-                        "参数「{token}」：布局只能是 line（一行）或 each（每行一个）"
+                        "参数「{token}」：布局只能是 line 或 each"
                     ));
                 }
                 out.push(FieldOverride { index, value: OverrideValue::Layout(value.to_string()) });
@@ -585,15 +585,15 @@ pub fn apply_overrides(fields: &[FormField], overrides: &str) -> Result<Vec<Form
 pub fn parse_range(text: &str) -> Result<(u64, u64), String> {
     match text.split_once("..") {
         Some((lo, hi)) => {
-            let lo = parse_num(lo).ok_or_else(|| format!("「{lo}」不是合法数字"))?;
-            let hi = parse_num(hi).ok_or_else(|| format!("「{hi}」不是合法数字"))?;
+            let lo = parse_num(lo).ok_or_else(|| format!("「{lo}」不是合法整数"))?;
+            let hi = parse_num(hi).ok_or_else(|| format!("「{hi}」不是合法整数"))?;
             if lo > hi {
-                return Err(format!("区间写反了：{lo} > {hi}"));
+                return Err(format!("区间无效：下限 {lo} 大于上限 {hi}"));
             }
             Ok((lo, hi))
         }
         None => {
-            let value = parse_num(text).ok_or_else(|| format!("「{text}」不是合法数字"))?;
+            let value = parse_num(text).ok_or_else(|| format!("「{text}」不是合法整数"))?;
             Ok((value, value))
         }
     }
@@ -715,7 +715,7 @@ mod tests {
     fn override_with_malformed_value_is_rejected() {
         let fields = structure();
         let err = generate(&options(&fields, "n=abc", 1)).unwrap_err();
-        assert!(err.contains("合法数字"), "要指出值不合法：{err}");
+        assert!(err.contains("合法整数"), "要指出值不合法：{err}");
     }
 
     #[test]
@@ -753,7 +753,7 @@ mod tests {
         a.count_from = String::new();
         let fields = vec![a];
         let err = generate(&options(&fields, "", 1)).unwrap_err();
-        assert!(err.contains("数量还没选"), "要提示选变量：{err}");
+        assert!(err.contains("数量未设置"), "要提示选变量：{err}");
     }
 
     #[test]

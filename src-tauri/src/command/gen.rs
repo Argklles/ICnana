@@ -196,7 +196,7 @@ fn preview_blocking(
         })?
     } else {
         if settings.gen_code.trim().is_empty() {
-            return Err("还没有写生成器（gen.cpp）".to_string());
+            return Err("生成器（gen.cpp）为空".to_string());
         }
         emit_stage(&app, "compile", "试跑：编译生成器…".to_string(), None);
 
@@ -347,7 +347,7 @@ fn generate_blocking(
             return Err("输入结构是空的：先在右边「输入结构」里加一个字段".to_string());
         }
     } else if settings.gen_code.trim().is_empty() {
-        return Err("还没有写生成器（gen.cpp）".to_string());
+        return Err("生成器（gen.cpp）为空".to_string());
     }
 
     let dir = ic_fs::workspace_dir().join(&stem);
@@ -460,7 +460,7 @@ fn generate_blocking(
         if in_size > MAX_FILE_BYTES {
             let _ = fs::remove_file(&in_path);
             return Err(format!(
-                "第 {index} 个测试点输入过大（{} MB，上限 {} MB）——检查生成器是不是把规模写炸了",
+                "第 {index} 个测试点输入过大（{} MB，上限 {} MB），请检查生成器的规模参数",
                 in_size / 1024 / 1024,
                 MAX_FILE_BYTES / 1024 / 1024
             ));
@@ -539,7 +539,7 @@ fn generate_blocking(
 
 fn validate_settings(settings: &GenSettings) -> Result<(), String> {
     if settings.count == 0 {
-        return Err("测试点数量是 0：至少造一个".to_string());
+        return Err("测试点数量为 0，至少需要 1 个".to_string());
     }
     if settings.count > MAX_POINTS {
         return Err(format!(
@@ -549,11 +549,11 @@ fn validate_settings(settings: &GenSettings) -> Result<(), String> {
     }
     for (i, rule) in settings.rules.iter().enumerate() {
         if rule.from == 0 {
-            return Err(format!("第 {} 条规则的「从第几个」不能是 0", i + 1));
+            return Err(format!("第 {} 条规则的起始编号不能为 0", i + 1));
         }
         if rule.from > rule.to {
             return Err(format!(
-                "第 {} 条规则写反了：从 {} 到 {}",
+                "第 {} 条规则的范围无效：起始 {} 大于结束 {}",
                 i + 1,
                 rule.from,
                 rule.to
@@ -571,106 +571,334 @@ fn validate_settings(settings: &GenSettings) -> Result<(), String> {
     Ok(())
 }
 
-/// 把「输入结构 + 规则」渲染成一份可编译的生成器源码。
+/// 把「输入结构 + 规则」翻译成一份纯 testlib 生成器（不依赖任何 ICnana 内部结构）。
 ///
-/// 模板固定在 `resources/gen_template.cpp` 里（逻辑只写一遍），
-/// 这里只负责把结构表和规则表填进去——不再由前端拼字符串。
+/// 输出格式跟手写的一致：`#include "testlib.h"` + 一组默认参数 + `if (idx >= a && idx <= b)`
+/// 分支 + 逐字段生成，想改直接改这些数字即可。
 pub fn render_gen_code(settings: &GenSettings) -> Result<String, String> {
-    // 先看结构本身有没有问题：一次列全，前端拿去做弹窗
     let problems = export_problems(settings);
     if !problems.is_empty() {
         return Err(problems.join("\n"));
     }
 
-    let mut fields_src = String::from("static const FieldSpec FIELDS[] = {\n");
+    let vars = FieldVars::collect(settings);
+
+    let mut lines: Vec<String> = Vec::new();
+    lines.push("// 由 ICnana 表单模式导出：改这里就等于改输入结构".to_string());
+    lines.push("// argv[1] = 种子（registerGen 已经接管），argv[2] = 测试点编号".to_string());
+    lines.push("// 「参数规则」已经翻译成下面的 if 分支，想改就直接改这些数字".to_string());
+    lines.push("// 注意：这里用的是 testlib 的随机数，同一个种子造出来的数据跟表单模式不同".to_string());
+    lines.push(String::new());
+    lines.push("#include \"testlib.h\"".to_string());
+    lines.push("#include <cstdlib>".to_string());
+    lines.push("#include <string>".to_string());
+    lines.push("#include <vector>".to_string());
+    lines.push(String::new());
+    lines.push("int main(int argc, char* argv[]) {".to_string());
+    lines.push("    registerGen(argc, argv, 1);".to_string());
+    lines.push(String::new());
+    lines.push("    // 第几个测试点（不传就当第 1 个）".to_string());
+    lines.push("    int idx = (argc > 2) ? atoi(argv[2]) : 1;".to_string());
+    lines.push(String::new());
+    lines.push("    // ────── 默认参数（来自字段本身的设置）──────".to_string());
+
     for (index, field) in settings.fields.iter().enumerate() {
-        let name = field.effective_name(index);
-        let (ref_bound, count_from) = if field.int_bound == "ref" && !field.count_from.trim().is_empty() {
-            (1, field.count_from.trim())
+        lines.push(format!("    {}", default_decl(field, &vars, index)));
+    }
+
+    // 规则 → if / else if
+    let rules: Vec<&GenRule> = settings
+        .rules
+        .iter()
+        .filter(|rule| !rule.args.trim().is_empty())
+        .collect();
+
+    if !rules.is_empty() {
+        lines.push(String::new());
+        lines.push("    // ────── 逐点参数：按编号选一组 ──────".to_string());
+        let mut first = true;
+        let mut skipped = 0usize;
+        for rule in &rules {
+            let overrides = crate::compiler::datagen::parse_overrides(&settings.fields, &rule.args)?;
+            if overrides.is_empty() {
+                skipped += 1;
+                continue;
+            }
+            let keyword = if first { "if" } else { "else if" };
+            first = false;
+            lines.push(format!(
+                "    {keyword} (idx >= {} && idx <= {}) {{",
+                rule.from, rule.to
+            ));
+            for item in &overrides {
+                if let Some(stmt) = override_stmt(settings, &vars, item) {
+                    lines.push(format!("        {stmt}"));
+                }
+            }
+            lines.push("    }".to_string());
+        }
+        if skipped > 0 {
+            lines.push(format!("    // 有 {skipped} 条规则没填参数，已跳过"));
+        }
+    }
+
+    lines.push(String::new());
+    lines.push("    // ────── 按参数生成数据 ──────".to_string());
+
+    for (index, field) in settings.fields.iter().enumerate() {
+        lines.extend(generate_field(field, &vars, index, settings));
+    }
+
+    lines.push(String::new());
+    lines.push("    return 0;".to_string());
+    lines.push("}".to_string());
+
+    Ok(lines.join("\n") + "\n")
+}
+
+/// 每个字段在生成器里的变量名（把不合法字符换掉，保证是 C++ 标识符）
+struct FieldVars {
+    bases: Vec<String>,
+}
+
+impl FieldVars {
+    fn collect(settings: &GenSettings) -> Self {
+        let mut bases = Vec::new();
+        for (index, field) in settings.fields.iter().enumerate() {
+            let raw = field.effective_name(index);
+            let mut safe: String = raw
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '_' { c } else { '_' })
+                .collect();
+            if safe.is_empty() || safe.chars().next().map(|c| c.is_ascii_digit()).unwrap_or(true) {
+                safe = format!("v{index}");
+            }
+            // 避免重名
+            while bases.contains(&safe) {
+                safe.push('_');
+            }
+            bases.push(safe);
+        }
+        Self { bases }
+    }
+
+    fn base(&self, index: usize) -> &str {
+        &self.bases[index]
+    }
+}
+
+/// 把界面里的表达式翻成 C++：字段名换成对应变量名，整体加括号保证优先级
+fn cpp_expr(text: &str, settings: &GenSettings, vars: &FieldVars) -> String {
+    let mut out = String::new();
+    let mut word = String::new();
+
+    let flush = |word: &mut String, out: &mut String| {
+        if word.is_empty() {
+            return;
+        }
+        let mut replaced = word.clone();
+        for (index, field) in settings.fields.iter().enumerate() {
+            if field.effective_name(index) == *word {
+                replaced = vars.base(index).to_string();
+                break;
+            }
+        }
+        out.push_str(&replaced);
+        word.clear();
+    };
+
+    for ch in text.chars() {
+        if ch.is_ascii_alphanumeric() || ch == '_' {
+            word.push(ch);
         } else {
-            (0, field.count_from.trim())
-        };
-        let kind = match field.kind.as_str() {
-            "int" => "KIND_INT",
-            "ints" => "KIND_INTS",
-            "perm" => "KIND_PERM",
-            "tree" => "KIND_TREE",
-            "string" => "KIND_STRING",
-            other => return Err(format!("导出暂不支持字段类型「{other}」")),
-        };
-        fields_src.push_str(&format!(
-            "    {{{kind}, {}, {}, {}, {}, {}, {}, {}, {}, {ref_bound}}},\n",
-            c_literal(&name),
-            c_literal(count_from),
+            flush(&mut word, &mut out);
+            out.push(ch);
+        }
+    }
+    flush(&mut word, &mut out);
+
+    format!("({out})")
+}
+
+/// 字符集名字 → 实际字母表
+fn charset_alphabet(name: &str) -> &'static str {
+    match name {
+        "upper" => "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+        "digit" => "0123456789",
+        "lowernum" => "abcdefghijklmnopqrstuvwxyz0123456789",
+        "alnum" => "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789",
+        _ => "abcdefghijklmnopqrstuvwxyz",
+    }
+}
+
+fn c_str(text: &str) -> String {
+    let mut out = String::from("\"");
+    for ch in text.chars() {
+        match ch {
+            '\\' => out.push_str("\\\\"),
+            '"' => out.push_str("\\\""),
+            '\n' => out.push_str("\\n"),
+            _ => out.push(ch),
+        }
+    }
+    out.push('"');
+    out
+}
+
+/// 字段的默认参数声明
+fn default_decl(field: &FormField, vars: &FieldVars, index: usize) -> String {
+    let base = vars.base(index);
+    match field.kind.as_str() {
+        "int" => {
+            if field.int_bound == "ref" && !field.count_from.trim().is_empty() {
+                format!(
+                    "long long {base}_lo = {}, {base}_hi = {};  bool {base}_custom = false;",
+                    field.min, field.max
+                )
+            } else {
+                format!("long long {base}_lo = {}, {base}_hi = {};", field.min, field.max)
+            }
+        }
+        "ints" => format!(
+            "long long {base}_lo = {}, {base}_hi = {};  long long {base}_cnt = -1;  std::string {base}_layout = {};",
             field.min,
             field.max,
-            c_literal(if field.layout.is_empty() { "line" } else { &field.layout }),
-            c_literal(if field.shape.is_empty() { "random" } else { &field.shape }),
-            field.base,
-            c_literal(if field.charset.is_empty() { "lower" } else { &field.charset }),
-        ));
+            c_str(if field.layout.is_empty() { "line" } else { &field.layout })
+        ),
+        "perm" => format!(
+            "long long {base}_cnt = -1;  std::string {base}_layout = {};",
+            c_str(if field.layout.is_empty() { "line" } else { &field.layout })
+        ),
+        "tree" => format!(
+            "long long {base}_cnt = -1;  std::string {base}_shape = {};  long long {base}_base = {};",
+            c_str(if field.shape.is_empty() { "random" } else { &field.shape }),
+            field.base
+        ),
+        "string" => format!(
+            "long long {base}_cnt = -1;  std::string {base}_alpha = {};",
+            c_str(charset_alphabet(if field.charset.is_empty() { "lower" } else { &field.charset }))
+        ),
+        _ => String::new(),
     }
-    fields_src.push_str("};");
+}
 
-    // 规则 → 覆盖表
-    let mut overrides_src = String::from("static const OverrideSpec OVERRIDES[] = {\n");
-    let mut rules_src = String::from("static const RuleSpec RULES[] = {\n");
-    let mut override_total = 0usize;
-    let mut usable = 0usize;
+/// 规则里的一条覆盖，翻译成赋值语句
+fn override_stmt(
+    settings: &GenSettings,
+    vars: &FieldVars,
+    item: &crate::compiler::datagen::FieldOverride,
+) -> Option<String> {
+    use crate::compiler::datagen::OverrideValue;
 
-    for rule in &settings.rules {
-        let parsed = crate::compiler::datagen::parse_overrides(&settings.fields, &rule.args)?;
-        if parsed.is_empty() {
-            continue;
+    let field = settings.fields.get(item.index)?;
+    let base = vars.base(item.index);
+
+    Some(match &item.value {
+        OverrideValue::Range(lo, hi) => format!("{base}_lo = {lo};  {base}_hi = {hi};"),
+        OverrideValue::Layout(v) => format!("{base}_layout = {};", c_str(v)),
+        OverrideValue::Shape(v) => format!("{base}_shape = {};", c_str(v)),
+        OverrideValue::Base(v) => format!("{base}_base = {v};"),
+        OverrideValue::Charset(v) => format!("{base}_alpha = {};", c_str(charset_alphabet(v))),
+        OverrideValue::Count(text) => {
+            let numeric = text.trim().parse::<u64>().ok();
+            match numeric {
+                Some(value) => format!("{base}_cnt = {value};"),
+                None => format!("{base}_cnt = {};", cpp_expr(text, settings, vars)),
+            }
         }
-        let first = override_total;
-        for item in &parsed {
-            let (kind, a, b, text) = match &item.value {
-                crate::compiler::datagen::OverrideValue::Range(lo, hi) => ("OV_RANGE", *lo as i64, *hi as i64, String::new()),
-                crate::compiler::datagen::OverrideValue::Layout(v) => ("OV_LAYOUT", 0, 0, v.clone()),
-                crate::compiler::datagen::OverrideValue::Shape(v) => ("OV_SHAPE", 0, 0, v.clone()),
-                crate::compiler::datagen::OverrideValue::Base(v) => ("OV_BASE", *v as i64, 0, String::new()),
-                crate::compiler::datagen::OverrideValue::Charset(v) => ("OV_CHARSET", 0, 0, v.clone()),
-                crate::compiler::datagen::OverrideValue::Count(v) => ("OV_COUNT", 0, 0, v.clone()),
-                crate::compiler::datagen::OverrideValue::SwitchCustom => ("OV_CUSTOM", 0, 0, String::new()),
-            };
-            overrides_src.push_str(&format!(
-                "    {{{}, {kind}, {a}, {b}, {}}},\n",
-                item.index,
-                c_literal(&text)
+        // ref 整数被规则整段覆盖：标记切到自定义范围
+        OverrideValue::SwitchCustom => {
+            if field.int_bound == "ref" {
+                format!("{base}_custom = true;")
+            } else {
+                return None;
+            }
+        }
+    })
+}
+
+/// 单个字段的生成代码
+fn generate_field(
+    field: &FormField,
+    vars: &FieldVars,
+    index: usize,
+    settings: &GenSettings,
+) -> Vec<String> {
+    let base = vars.base(index);
+    let mut out = Vec::new();
+
+    match field.kind.as_str() {
+        "int" => {
+            if field.int_bound == "ref" && !field.count_from.trim().is_empty() {
+                let expr = cpp_expr(&field.count_from, settings, vars);
+                out.push(format!(
+                    "    long long {base}_hi_val = {base}_custom ? {base}_hi : {expr};"
+                ));
+                out.push(format!("    long long {base} = rnd.next({base}_lo, {base}_hi_val);"));
+            } else {
+                out.push(format!("    long long {base} = rnd.next({base}_lo, {base}_hi);"));
+            }
+            out.push(format!("    println({base});"));
+        }
+        "ints" => {
+            out.push(format!(
+                "    for (long long i = 0; i < {base}_cnt; ++i) {{"
             ));
-            override_total += 1;
+            out.push(format!("        printf(\"%lld\", (long long)rnd.next({base}_lo, {base}_hi));"));
+            out.push(format!(
+                "        printf(({base}_layout == \"each\" || i + 1 == {base}_cnt) ? \"\\n\" : \" \");"
+            ));
+            out.push("    }".to_string());
         }
-        rules_src.push_str(&format!(
-            "    {{ {}, {}, {first}, {} }},\n",
-            rule.from,
-            rule.to,
-            parsed.len()
-        ));
-        usable += 1;
+        "perm" => {
+            out.push(format!("    std::vector<int> {base}((size_t){base}_cnt);"));
+            out.push(format!(
+                "    for (long long i = 0; i < {base}_cnt; ++i) {base}[i] = (int)(i + 1);"
+            ));
+            out.push(format!("    shuffle({base}.begin(), {base}.end());"));
+            out.push(format!("    for (long long i = 0; i < {base}_cnt; ++i) {{"));
+            out.push(format!("        printf(\"%d\", {base}[i]);"));
+            out.push(format!(
+                "        printf(({base}_layout == \"each\" || i + 1 == {base}_cnt) ? \"\\n\" : \" \");"
+            ));
+            out.push("    }".to_string());
+        }
+        "tree" => {
+            out.push(format!("    println({base}_cnt);"));
+            out.push(format!("    for (long long i = 2; i <= {base}_cnt; ++i) {{"));
+            out.push(format!("        long long parent = ({base}_shape == \"chain\") ? i - 1"));
+            out.push(format!(
+                "            : ({base}_shape == \"star\") ? 1 : rnd.next(1LL, i - 1);"
+            ));
+            out.push(format!(
+                "        printf(\"%lld %lld\\n\", parent - 1 + {base}_base, i - 1 + {base}_base);"
+            ));
+            out.push("    }".to_string());
+        }
+        "string" => {
+            out.push(format!("    std::string {base}_s;"));
+            out.push(format!(
+                "    for (long long i = 0; i < {base}_cnt; ++i) {base}_s += {base}_alpha[(size_t)rnd.next(0, (long long){base}_alpha.size() - 1)];"
+            ));
+            out.push(format!("    println({base}_s);"));
+        }
+        _ => {}
     }
-    overrides_src.push_str("};");
-    rules_src.push_str("};");
 
-    let template = include_str!("../../resources/gen_template.cpp");
-    let mut code = template.to_string();
-
-    // 规则按编号顺序渲染，保证「先命中先用」跟表单模式一致
-    code = code.replace("// __FIELDS__", &fields_src);
-    code = code.replace("// __RULES__", &rules_src);
-    code = code.replace("// __OVERRIDES__", &overrides_src);
-
-    let mut head = String::from("// 由 ICnana 生成：上面的结构表来自输入结构和参数规则\n");
-    head.push_str(&format!(
-        "// 一共 {} 个字段、{usable} 条规则、{override_total} 条覆盖\n",
-        settings.fields.len()
-    ));
-    let skipped = settings.rules.len().saturating_sub(usable);
-    if skipped > 0 {
-        head.push_str(&format!("// 有 {skipped} 条规则没填参数，已跳过\n"));
+    // 数量：规则给的优先，否则用字段自己的表达式/默认值
+    if field.kind != "int" {
+        let default = if field.count_from.trim().is_empty() {
+            "0".to_string()
+        } else {
+            cpp_expr(&field.count_from, settings, vars)
+        };
+        out.insert(
+            0,
+            format!("    if ({base}_cnt < 0) {base}_cnt = {default};"),
+        );
     }
-    head.push_str("// 注意：这里用的是 testlib 的随机数，同一个种子造出来的数据跟表单模式不同\n\n");
-    Ok(format!("{head}{code}"))
+
+    out
 }
 
 /// 导出前检查结构：这些情况导出的代码会「能跑但数据不对」，所以直接拦下
@@ -699,23 +927,6 @@ fn export_problems(settings: &GenSettings) -> Vec<String> {
     problems
 }
 
-/// 转成 C 字符串字面量（只转义反斜杠、引号和换行）
-fn c_literal(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() + 2);
-    out.push('"');
-    for ch in text.chars() {
-        match ch {
-            '\\' => out.push_str("\\\\"),
-            '"' => out.push_str("\\\""),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            _ => out.push(ch),
-        }
-    }
-    out.push('"');
-    out
-}
 
 /// 清掉题目目录里形如 `3.in` / `3.out` 的散落测试点。
 ///
@@ -1086,7 +1297,7 @@ mod tests {
     fn zero_count_is_rejected() {
         let settings = GenSettings::default();
         let err = validate_settings(&settings).unwrap_err();
-        assert!(err.contains("数量是 0"), "要说清没填数量：{err}");
+        assert!(err.contains("数量为 0"), "要说清没填数量：{err}");
     }
 
     #[test]
@@ -1107,7 +1318,7 @@ mod tests {
             ..Default::default()
         };
         let err = validate_settings(&settings).unwrap_err();
-        assert!(err.contains("写反了"), "要指出区间反了：{err}");
+        assert!(err.contains("范围无效"), "要指出区间反了：{err}");
     }
 
     #[test]
@@ -1129,7 +1340,7 @@ mod tests {
             ..Default::default()
         };
         let err = validate_settings(&settings).unwrap_err();
-        assert!(err.contains("不能是 0"), "编号从 1 开始：{err}");
+        assert!(err.contains("不能为 0"), "编号从 1 开始：{err}");
     }
 
     #[test]
@@ -1225,15 +1436,23 @@ mod render_tests {
         }
     }
 
+    /// 打印一份真实的导出结果，人工过目用：cargo test -- --ignored --nocapture peek_export_code
     #[test]
-    fn renders_tables_and_keeps_template() {
+    #[ignore]
+    fn peek_export_code() {
+        println!("{}", render_gen_code(&sample()).unwrap());
+    }
+
+    /// 导出的必须是「纯 testlib 代码」：有 rnd.next / if (idx ...)，没有内部结构体
+    #[test]
+    fn export_is_plain_testlib_code() {
         let code = render_gen_code(&sample()).expect("应当能渲染");
-        assert!(code.contains("static const FieldSpec FIELDS[]"), "缺字段表");
-        assert!(code.contains("static const RuleSpec RULES[]"), "缺规则表");
-        assert!(code.contains("OV_BASE"), "缺覆盖项");
-        assert!(!code.contains("// __FIELDS__"), "字段表占位符没替换");
-        assert!(!code.contains("// __RULES__"), "规则表占位符没替换");
-        assert!(!code.contains("// __OVERRIDES__"), "覆盖表占位符没替换");
+        assert!(code.contains("#include \"testlib.h\""), "缺 testlib 头");
+        assert!(code.contains("rnd.next("), "缺 rnd.next");
+        assert!(code.contains("if (idx >= 1 && idx <= 2)"), "规则没翻成 if 分支");
+        assert!(!code.contains("struct FieldSpec"), "不该出现内部结构体");
+        assert!(!code.contains("ExprEval"), "不该出现内部解析器");
+        assert!(code.lines().count() < 120, "代码太长了：{} 行", code.lines().count());
     }
 
     /// 渲染出来的代码要能真的编译并跑出预期结构
@@ -1252,7 +1471,7 @@ mod render_tests {
         let opts = CompileOptions::from_settings(None);
         let includes: Vec<std::path::PathBuf> = testlib_include_dir().into_iter().collect();
         compile_code_with_flags(&src, &bin, &opts, &includes, &[])
-            .unwrap_or_else(|e| panic!("渲染出的代码编译失败：\n{e}"));
+            .unwrap_or_else(|e| panic!("渲染出的代码编译失败：\n{e}\n{code}"));
 
         // 第 1 个测试点命中了规则：n=2，树编号从 0
         let out = std::process::Command::new(&bin)
@@ -1269,5 +1488,15 @@ mod render_tests {
         assert_eq!(lines.next().unwrap(), "0 1", "编号应从 0 开始：\n{text}");
 
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// 表达式要能内联展开（n/2 这种）
+    #[test]
+    fn expressions_are_inlined() {
+        let mut settings = sample();
+        settings.fields[1].count_from = "n/2".to_string();
+        settings.rules.clear();
+        let code = render_gen_code(&settings).unwrap();
+        assert!(code.contains("(n/2)") || code.contains("(n / 2)"), "表达式没展开：\n{code}");
     }
 }

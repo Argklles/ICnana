@@ -52,3 +52,6 @@ public/monaco/
 *.local
 ai_config.json
 .secrets/
+
+# 个人数据（头像、profile.json）：只属于本机，不进仓库
+/user/

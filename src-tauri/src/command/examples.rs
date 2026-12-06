@@ -12,6 +12,28 @@ use crate::compiler::hidden_cmd;
 
 const EXAMPLES_REL: [&str; 2] = ["resources", "examples"];
 const COLLECTION_NAME: &str = "示例";
+/// 记录「哪些示例题已经铺过」：升级后新增的示例能补上，
+/// 用户主动删掉的不再复活。
+const MARKER_FILE: &str = ".examples.json";
+
+#[derive(Default, serde::Serialize, serde::Deserialize)]
+struct SeedMarker {
+    #[serde(default)]
+    seeded: Vec<String>,
+}
+
+fn read_marker(workspace: &Path) -> SeedMarker {
+    fs::read_to_string(workspace.join(MARKER_FILE))
+        .ok()
+        .and_then(|text| serde_json::from_str::<SeedMarker>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn write_marker(workspace: &Path, marker: &SeedMarker) {
+    if let Ok(text) = serde_json::to_string_pretty(marker) {
+        let _ = fs::write(workspace.join(MARKER_FILE), text);
+    }
+}
 
 /// 找到 examples 目录：优先打包后的资源目录，其次 exe 旁边 / 开发期 cwd
 fn examples_root() -> Option<PathBuf> {
@@ -27,17 +49,6 @@ fn examples_root() -> Option<PathBuf> {
     candidates.push(PathBuf::from("src-tauri").join("resources").join("examples"));
 
     candidates.into_iter().find(|p| p.is_dir())
-}
-
-/// 工作区里是否已经有题目（有 main.cpp 或 question.json 的子目录）
-fn has_problems(workspace: &Path) -> bool {
-    let Ok(entries) = fs::read_dir(workspace) else {
-        return false;
-    };
-    entries.flatten().any(|entry| {
-        let path = entry.path();
-        path.is_dir() && (path.join("main.cpp").exists() || path.join("question.json").exists())
-    })
 }
 
 /// 递归复制，跳过编译产物（.bin 换台机器就没用，还会让包变大）
@@ -61,18 +72,23 @@ fn copy_tree(from: &Path, to: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
-/// 把示例题铺进工作区，返回复制了几道题。工作区非空时什么都不做。
+/// 把示例题铺进工作区，返回这次新铺了几道。
+///
+/// 逐道判断：标记文件里没有、工作区里也没有的才复制。
+/// 因此升级新增的示例会自动补上，用户删掉过的不会复活。
 pub fn seed_examples(workspace: &Path) -> usize {
-    if has_problems(workspace) {
-        return 0;
-    }
-
     let Some(root) = examples_root() else {
         return 0;
     };
+    seed_from(&root, workspace)
+}
 
-    let mut stems: Vec<String> = Vec::new();
-    let Ok(entries) = fs::read_dir(&root) else {
+/// 真正干活的部分（单独拆出来，方便测试用临时目录）
+fn seed_from(root: &Path, workspace: &Path) -> usize {
+    let mut marker = read_marker(workspace);
+    let mut added: Vec<String> = Vec::new();
+
+    let Ok(entries) = fs::read_dir(root) else {
         return 0;
     };
 
@@ -81,24 +97,40 @@ pub fn seed_examples(workspace: &Path) -> usize {
         if !path.is_dir() {
             continue;
         }
-        let Some(stem) = path.file_name().and_then(|s| s.to_str()) else {
+        let Some(stem) = path.file_name().and_then(|s| s.to_str()).map(|s| s.to_string()) else {
             continue;
         };
-        if copy_tree(&path, &workspace.join(stem)).is_ok() {
-            stems.push(stem.to_string());
+
+        // 已经铺过：跳过（用户删了就是不要）
+        if marker.seeded.contains(&stem) {
+            continue;
+        }
+
+        let target = workspace.join(&stem);
+        if target.exists() {
+            // 工作区里已经有同名目录：不覆盖，只记账
+            marker.seeded.push(stem);
+            continue;
+        }
+
+        if copy_tree(&path, &target).is_ok() {
+            added.push(stem.clone());
+            marker.seeded.push(stem);
         }
     }
 
-    // 建一个「示例」集合，把这几道收进去（已经有同名集合就跳过）
-    if !stems.is_empty() {
+    write_marker(workspace, &marker);
+
+    // 建一个「示例」集合，把这次新铺的收进去（已有同名集合时直接复用）
+    if !added.is_empty() {
         if let Ok(collection) = collections::create_collection(COLLECTION_NAME.to_string()) {
-            for stem in &stems {
+            for stem in &added {
                 let _ = collections::toggle_in_collection(collection.id.clone(), stem.clone(), true);
             }
         }
     }
 
-    stems.len()
+    added.len()
 }
 
 #[cfg(test)]
@@ -112,20 +144,52 @@ mod tests {
         dir
     }
 
+    /// 新建一个假示例目录：示范-a / 示范-b
+    fn fake_examples(tag: &str) -> PathBuf {
+        let root = temp_dir(&format!("ex-{tag}"));
+        for name in ["示范-a", "示范-b"] {
+            let dir = root.join(name);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("main.cpp"), "int main(){}").unwrap();
+        }
+        root
+    }
+
     #[test]
-    fn empty_workspace_is_not_considered_has_problems() {
-        let ws = temp_dir("ws-empty");
-        assert!(!has_problems(&ws));
+    fn seeds_missing_examples_even_with_existing_problems() {
+        let root = fake_examples("basic");
+        let ws = temp_dir("ws-basic");
+        // 工作区里已经有一道自己的题
+        fs::create_dir_all(ws.join("P1001")).unwrap();
+        fs::write(ws.join("P1001").join("main.cpp"), "int main(){}").unwrap();
+
+        assert_eq!(seed_from(&root, &ws), 2, "工作区非空也要补示例");
+        assert!(ws.join("示范-a").join("main.cpp").exists());
+
+        // 再跑一次：不重复铺
+        assert_eq!(seed_from(&root, &ws), 0);
+
+        let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&ws);
     }
 
     #[test]
-    fn detects_existing_problem_folder() {
-        let ws = temp_dir("ws-some");
-        let dir = ws.join("P1001");
-        fs::create_dir_all(&dir).unwrap();
-        fs::write(dir.join("main.cpp"), "int main(){}").unwrap();
-        assert!(has_problems(&ws));
+    fn new_example_is_added_but_deleted_one_stays_deleted() {
+        let root = fake_examples("upgrade");
+        let ws = temp_dir("ws-upgrade");
+        assert_eq!(seed_from(&root, &ws), 2);
+
+        // 用户删掉示范-b，升级包里又新增示范-c
+        fs::remove_dir_all(ws.join("示范-b")).unwrap();
+        let extra = root.join("示范-c");
+        fs::create_dir_all(&extra).unwrap();
+        fs::write(extra.join("main.cpp"), "int main(){}").unwrap();
+
+        assert_eq!(seed_from(&root, &ws), 1, "只补新增的示范-c");
+        assert!(!ws.join("示范-b").exists(), "删掉的示例不该复活");
+        assert!(ws.join("示范-c").exists());
+
+        let _ = fs::remove_dir_all(&root);
         let _ = fs::remove_dir_all(&ws);
     }
 

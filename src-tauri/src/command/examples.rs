@@ -29,6 +29,25 @@ fn read_marker(workspace: &Path) -> SeedMarker {
         .unwrap_or_default()
 }
 
+/// 读一个题目目录里的 question.json 标题
+fn question_title(dir: &Path) -> Option<String> {
+    let text = fs::read_to_string(dir.join("question.json")).ok()?;
+    let json: serde_json::Value = serde_json::from_str(&text).ok()?;
+    json["name"].as_str().map(|s| s.trim().to_string()).filter(|s| !s.is_empty())
+}
+
+/// 工作区里已有的全部题目名
+fn workspace_problem_titles(workspace: &Path) -> Vec<String> {
+    let Ok(entries) = fs::read_dir(workspace) else {
+        return Vec::new();
+    };
+    entries
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| question_title(&entry.path()))
+        .collect()
+}
+
 fn write_marker(workspace: &Path, marker: &SeedMarker) {
     if let Ok(text) = serde_json::to_string_pretty(marker) {
         let _ = fs::write(workspace.join(MARKER_FILE), text);
@@ -87,6 +106,8 @@ pub fn seed_examples(workspace: &Path) -> usize {
 fn seed_from(root: &Path, workspace: &Path) -> usize {
     let mut marker = read_marker(workspace);
     let mut added: Vec<String> = Vec::new();
+    // 工作区里已有的题目名：示例目录改名后不再重复铺一遍
+    let existing_titles = workspace_problem_titles(workspace);
 
     let Ok(entries) = fs::read_dir(root) else {
         return 0;
@@ -111,6 +132,14 @@ fn seed_from(root: &Path, workspace: &Path) -> usize {
             // 工作区里已经有同名目录：不覆盖，只记账
             marker.seeded.push(stem);
             continue;
+        }
+
+        // 老版本的示例用的是中文目录名，改名后要认出来别铺第二份
+        if let Some(title) = question_title(&path) {
+            if existing_titles.contains(&title) {
+                marker.seeded.push(stem);
+                continue;
+            }
         }
 
         if copy_tree(&path, &target).is_ok() {
@@ -208,5 +237,39 @@ mod tests {
 
         let _ = fs::remove_dir_all(&src);
         let _ = fs::remove_dir_all(&dst);
+    }
+}
+
+#[cfg(test)]
+mod rename_tests {
+    use super::*;
+
+    fn write_problem(dir: &Path, title: &str) {
+        fs::create_dir_all(dir).unwrap();
+        fs::write(dir.join("main.cpp"), "int main(){}").unwrap();
+        fs::write(
+            dir.join("question.json"),
+            format!("{{\"name\":\"{title}\"}}"),
+        )
+        .unwrap();
+    }
+
+    /// 老版本的示例是中文目录名：改名后不能在工作区里铺第二份
+    #[test]
+    fn renamed_example_is_not_duplicated() {
+        let root = std::env::temp_dir().join("icnana-seed-root-rename");
+        let ws = std::env::temp_dir().join("icnana-seed-ws-rename");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&ws);
+
+        write_problem(&root.join("example-1-manual"), "示范-1 手动对答");
+        // 用户工作区里已经有老名字的同一道题
+        write_problem(&ws.join("示范-1-手动对答"), "示范-1 手动对答");
+
+        assert_eq!(seed_from(&root, &ws), 0, "同一道题不该铺第二份");
+        assert!(!ws.join("example-1-manual").exists());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&ws);
     }
 }

@@ -16,18 +16,20 @@ interface UseProblemProps {
 }
 
 export function useProblem({ activeFile, switchFile, setTestCases, setFiles, refreshCollections }: UseProblemProps) {
-  // 1️⃣ 状态必须声明在函数内部！
-  const [incomingProblem, setIncomingProblem] = useState<string | null>(null);
+  // 1️⃣ 待处理的新题目队列：连续拉取时排队，不互相覆盖
+  const [pendingProblems, setPendingProblems] = useState<string[]>([]);
+  const incomingProblem = pendingProblems[0] ?? null;
+  const shiftQueue = () => setPendingProblems((q) => q.slice(1));
 
-  // 2️⃣ 监听「有新题目」事件（useTauriEvent 内部处理了 StrictMode 的重复订阅）
+  // 2️⃣ 监听「有新题目」事件
   useTauriEvent<string>("oj_problem_received", (stem) => {
     console.debug("[cc] 收到新题目:", stem);
-    setIncomingProblem(stem); // 触发弹窗
+    setPendingProblems((q) => (q.includes(stem) ? q : [...q, stem]));
   });
 
   // 3️⃣ 你的处理函数们
   const handleOpenNewPage = async (stem: string) => {
-    setIncomingProblem(null);
+    shiftQueue();
     const updatedFiles = await invoke<WorkspaceFile[]>("list_workspace_files");
     setFiles(updatedFiles);
     // 后端在拉取落盘时已经把这道题归进对应 OJ 的收藏夹，这里同步一次界面
@@ -36,7 +38,7 @@ export function useProblem({ activeFile, switchFile, setTestCases, setFiles, ref
   };
 
   const handleMergeToCurrent = async (stem: string) => {
-    setIncomingProblem(null);
+    shiftQueue();
 
     // 这里直接使用参数传进来的 activeFile
     if (!activeFile) {
@@ -73,7 +75,7 @@ export function useProblem({ activeFile, switchFile, setTestCases, setFiles, ref
   };
 
   const handleIgnore = async (stem: string) => {
-    setIncomingProblem(null);
+    shiftQueue();
     await invoke("delete_workspace_file", { filename: stem });
     // 删除会顺手清掉集合里的引用，界面跟着刷新
     await refreshCollections();

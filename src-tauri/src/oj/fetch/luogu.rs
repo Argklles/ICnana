@@ -6,7 +6,7 @@
 //! 但只做「抓」这一件事：抓到原始 HTML 存下来，解析交给 `oj::parser`
 //! （所以洛谷现在也支持 AI 解析和「重新解析」了）。
 
-use tauri::{Emitter, Manager, WebviewUrl, WebviewWindowBuilder};
+use tauri::{Emitter, Manager};
 
 use crate::utils::ic_fs;
 
@@ -52,59 +52,73 @@ pub fn spawn_luogu_fetcher(app: tauri::AppHandle, pid: String, stem: String) {
 /// 老路：开隐藏 webview 把页面跑起来再抓 DOM（HTTP 拿不到时才用，会卡几秒）
 fn spawn_luogu_webview(app: tauri::AppHandle, pid: String, stem: String) {
     if app.get_webview_window(WINDOW_LABEL).is_some() {
+        crate::oj::parser::emit_stage("fetching", "上一道题的题面还在抓取，稍等…");
         return;
     }
 
     let url = format!("https://www.luogu.com.cn/problem/{pid}");
+    let parsed = match url.parse::<tauri::Url>() {
+        Ok(u) => u,
+        Err(e) => {
+            eprintln!("⚠️ [洛谷] URL 不合法，跳过 webview 抓取: {e}");
+            return;
+        }
+    };
     let app_handle = app.clone();
 
-    let _ = WebviewWindowBuilder::new(&app, WINDOW_LABEL, WebviewUrl::External(url.parse().unwrap()))
-        .visible(false)
-        .on_navigation(move |nav_url| {
-            let url_str = nav_url.as_str();
-            if !url_str.contains("luogu.local/?data=") {
-                return true;
-            }
+    let nav_app = app_handle.clone();
+    let nav_stem = stem.clone();
+    let on_nav = move |nav_url: tauri::Url| {
+        let url_str = nav_url.as_str();
+        if !url_str.contains("luogu.local/?data=") {
+            return true;
+        }
 
-            let encoded = url_str.split("data=").last().unwrap_or("");
-            if let Ok(decoded) = urlencoding::decode(encoded) {
-                let html = decoded.into_owned();
+        let encoded = url_str.split("data=").last().unwrap_or("");
+        if let Ok(decoded) = urlencoding::decode(encoded) {
+            let html = decoded.into_owned();
 
-                let dir = ic_fs::workspace_dir().join(&stem);
-                let _ = std::fs::create_dir_all(&dir);
-                // 原始页面留档：换解析器 / 重新解析都不用再抓
-                let _ = std::fs::write(ic_fs::workspace_question_raw(&stem), &html);
+            let dir = ic_fs::workspace_dir().join(&nav_stem);
+            let _ = std::fs::create_dir_all(&dir);
+            let _ = std::fs::write(ic_fs::workspace_question_raw(&nav_stem), &html);
 
-                match crate::oj::parser::markdown_from_page(&html, Some("luogu"), &stem) {
-                    Ok(markdown) => {
-                        if std::fs::write(dir.join("question.md"), markdown).is_ok() {
-                            println!("✅ [洛谷] {} 题面已保存", stem);
-                            let _ = app_handle.emit("markdown_updated", stem.clone());
-                            crate::oj::parser::emit_stage("done", "题面已更新");
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("❌ [洛谷] {} 解析失败: {e}", stem);
-                        let _ = app_handle.emit("problem-fetch-failed", e.clone());
-                        crate::oj::parser::emit_stage("failed", e);
+            match crate::oj::parser::markdown_from_page(&html, Some("luogu"), &nav_stem) {
+                Ok(markdown) => {
+                    if std::fs::write(dir.join("question.md"), markdown).is_ok() {
+                        println!("✅ [洛谷] {} 题面已保存", nav_stem);
+                        let _ = nav_app.emit("markdown_updated", nav_stem.clone());
                     }
                 }
+                Err(e) => {
+                    eprintln!("❌ [洛谷] {} 解析失败: {e}", nav_stem);
+                    let _ = nav_app.emit("problem-fetch-failed", e.clone());
+                }
             }
+        }
 
-            if let Some(w) = app_handle.get_webview_window(WINDOW_LABEL) {
-                let _ = w.close();
-            }
-            false
-        })
-        .on_page_load(move |window, _| {
-            let _ = window.eval(
-                "
-                setTimeout(() => {
-                    const content = document.documentElement.outerHTML;
-                    window.location.href = 'https://luogu.local/?data=' + encodeURIComponent(content);
-                }, 1200);
-                ",
-            );
-        })
-        .build();
+        if let Some(w) = nav_app.get_webview_window(WINDOW_LABEL) {
+            let _ = w.close();
+        }
+        false
+    };
+
+    let on_load = move |window: tauri::WebviewWindow| {
+        let _ = window.eval(
+            "
+            setTimeout(() => {
+                const content = document.documentElement.outerHTML;
+                window.location.href = 'https://luogu.local/?data=' + encodeURIComponent(content);
+            }, 1200);
+            ",
+        );
+    };
+
+    let _ = crate::oj::fetch::build_hidden_webview(
+        &app_handle,
+        WINDOW_LABEL,
+        tauri::WebviewUrl::External(parsed),
+        on_nav,
+        on_load,
+    );
+    crate::oj::fetch::schedule_window_cleanup(&app_handle, WINDOW_LABEL, 30);
 }

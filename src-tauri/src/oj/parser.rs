@@ -63,6 +63,7 @@ pub fn markdown_from_page(
         match ai::parse_statement_blocking(html, &config) {
             Ok(markdown) if !markdown.trim().is_empty() => {
                 println!("🤖 题面由 AI 解析（{} 字符 → {} 字符）", html.len(), markdown.len());
+                emit_stage("done", "题面已更新");
                 return Ok(ensure_title(markdown, fallback_title));
             }
             Ok(_) => eprintln!("⚠️ AI 返回空内容，回退内置解析器"),
@@ -85,6 +86,7 @@ pub fn markdown_from_page(
         }
     };
 
+    emit_stage("done", "题面已更新");
     Ok(ensure_title(markdown, fallback_title))
 }
 

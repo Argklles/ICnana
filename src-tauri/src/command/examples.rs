@@ -16,6 +16,34 @@ const COLLECTION_NAME: &str = "示例";
 /// 用户主动删掉的不再复活。
 const MARKER_FILE: &str = ".examples.json";
 
+/// 旧版本的示例目录名 → 现在的 ASCII 名。
+/// 改名后要能认出工作区里已经铺过的旧目录，避免重复铺一份。
+const LEGACY_STEMS: [(&str, &str); 4] = [
+    ("示范-1-手动对答", "example-1-manual"),
+    ("示范-2-testlib", "example-2-testlib"),
+    ("示范-3-矩阵猜序列", "example-3-matrix"),
+    ("示范-4-通讯-构造排列", "example-4-communication"),
+];
+
+/// 这个示例之前用过的所有目录名
+fn legacy_names_of(stem: &str) -> Vec<&'static str> {
+    LEGACY_STEMS
+        .iter()
+        .filter(|(_, current)| *current == stem)
+        .map(|(legacy, _)| *legacy)
+        .collect()
+}
+
+/// 「示例」集合：已存在就复用，不存在才新建
+fn ensure_collection(name: &str) -> Option<collections::Collection> {
+    // list_collections 返回 Vec，不用 Result
+    let list = collections::list_collections();
+    if let Some(found) = list.into_iter().find(|c| c.name == name) {
+        return Some(found);
+    }
+    collections::create_collection(name.to_string()).ok()
+}
+
 #[derive(Default, serde::Serialize, serde::Deserialize)]
 struct SeedMarker {
     #[serde(default)]
@@ -134,7 +162,22 @@ fn seed_from(root: &Path, workspace: &Path) -> usize {
             continue;
         }
 
-        // 老版本的示例用的是中文目录名，改名后要认出来别铺第二份
+        // 老版本的示例用的是中文目录名：已经铺过就只记账；
+        // 同时把重复的那份清掉（只删示例自己的旧目录，别的目录不动）
+        let mut duplicated = false;
+        for legacy in legacy_names_of(&stem) {
+            let legacy_path = workspace.join(legacy);
+            if legacy_path.is_dir() {
+                duplicated = true;
+                let _ = fs::remove_dir_all(&legacy_path);
+            }
+        }
+        if duplicated {
+            marker.seeded.push(stem);
+            continue;
+        }
+
+        // 名字撞车（用户自己建了同名题目）时也不覆盖
         if let Some(title) = question_title(&path) {
             if existing_titles.contains(&title) {
                 marker.seeded.push(stem);
@@ -150,12 +193,17 @@ fn seed_from(root: &Path, workspace: &Path) -> usize {
 
     write_marker(workspace, &marker);
 
-    // 建一个「示例」集合，把这次新铺的收进去（已有同名集合时直接复用）
-    if !added.is_empty() {
-        if let Ok(collection) = collections::create_collection(COLLECTION_NAME.to_string()) {
-            for stem in &added {
-                let _ = collections::toggle_in_collection(collection.id.clone(), stem.clone(), true);
+    // 「示例」集合：这次新铺的、以及以前铺过但没进集合的，都补进去
+    let collection = ensure_collection(COLLECTION_NAME);
+    if let Some(collection) = collection {
+        let mut members: Vec<String> = added.clone();
+        for stem in &marker.seeded {
+            if workspace.join(stem).is_dir() && !members.contains(stem) {
+                members.push(stem.clone());
             }
+        }
+        for stem in members {
+            let _ = collections::toggle_in_collection(collection.id.clone(), stem, true);
         }
     }
 
@@ -252,6 +300,25 @@ mod rename_tests {
             format!("{{\"name\":\"{title}\"}}"),
         )
         .unwrap();
+    }
+
+    /// 旧的中文目录会按映射认出来并删除，不再铺第二份
+    #[test]
+    fn legacy_dir_is_cleaned_up() {
+        let root = std::env::temp_dir().join("icnana-seed-root-legacy");
+        let ws = std::env::temp_dir().join("icnana-seed-ws-legacy");
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&ws);
+
+        write_problem(&root.join("example-1-manual"), "示范-1 手动对答");
+        write_problem(&ws.join("示范-1-手动对答"), "示范-1-手动对答");
+
+        assert_eq!(seed_from(&root, &ws), 0, "旧目录存在时不该再铺一份");
+        assert!(!ws.join("示范-1-手动对答").exists(), "旧目录应被清理");
+        assert!(!ws.join("example-1-manual").exists());
+
+        let _ = fs::remove_dir_all(&root);
+        let _ = fs::remove_dir_all(&ws);
     }
 
     /// 老版本的示例是中文目录名：改名后不能在工作区里铺第二份

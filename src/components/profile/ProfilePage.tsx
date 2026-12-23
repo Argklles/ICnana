@@ -76,8 +76,10 @@ const SMALL: CSSProperties = { fontSize: 11, color: "var(--text-faint)" };
 
 function daysSince(timestampMs: number): number | null {
   if (!timestampMs) return null;
-  // 系统时钟比服务器慢时差值为负，一律按「今天」处理
-  return Math.max(0, Math.floor((Date.now() - timestampMs) / 86_400_000));
+  // 按「满 24 小时才算一天」计算：不足一天一律算今天，避免跨零点时歧义
+  const elapsed = Date.now() - timestampMs;
+  if (elapsed < 0) return 0; // 系统时钟比服务器慢时差值为负，按今天处理
+  return Math.floor(elapsed / 86_400_000);
 }
 
 function daysText(days: number | null): string {

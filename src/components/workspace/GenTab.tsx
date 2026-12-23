@@ -155,6 +155,7 @@ export default function GenTab({ gen, editorTheme, indentSize, active, timeLimit
             automaticLayout: true,
             tabSize: indentSize,
             insertSpaces: true,
+            detectIndentation: false,
             padding: { top: 10 },
             cursorBlinking: "smooth",
             cursorSmoothCaretAnimation: "on",

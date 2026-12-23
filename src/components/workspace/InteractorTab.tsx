@@ -309,6 +309,7 @@ export default function InteractorTab({
                       automaticLayout: true,
                       tabSize: indentSize,
                       insertSpaces: true,
+                      detectIndentation: false,
                       padding: { top: 10 },
                       cursorBlinking: "smooth",
                       cursorSmoothCaretAnimation: "on",

@@ -118,6 +118,14 @@ export default function EditorArea({
   // 主编辑器的 model：切到交互器标签时不能让它去给错的 model 打波浪线
   const codeModelRef = useRef<any>(null);
 
+  // 缩进设置变了：模型层也要更新，否则回车/缩进仍按旧宽度
+  useEffect(() => {
+    const model = codeModelRef.current;
+    if (model && typeof model.updateOptions === "function") {
+      model.updateOptions({ tabSize: indentSize, insertSpaces: true });
+    }
+  }, [indentSize]);
+
   // ── 快捷键切换 代码 / 题面 / 交互器 ──
   useEffect(() => {
     if (tabShortcut === "off") return;
@@ -419,6 +427,8 @@ export default function EditorArea({
                   automaticLayout: true,
                   tabSize: indentSize,
                   insertSpaces: true,
+                  // Monaco 默认会按文件内容猜缩进，覆盖 tabSize；关掉它
+                  detectIndentation: false,
                   padding: { top: 10 },
                   // 和 VS Code 一致的光标手感
                   cursorBlinking: "smooth",
